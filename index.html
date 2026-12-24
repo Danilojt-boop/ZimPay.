@@ -314,7 +314,7 @@
 
       const PLAN_CONFIG = {
         basic: { label: "Básico", price: "R$ 19,99" },
-        medium: { label: "Médio", price: "R$ 39,99" }
+        medium: { label: "Médio", price: "R$ 29,99" }
       };
 
       const el = (id) => document.getElementById(id);
@@ -452,3 +452,329 @@
           }
         } else {
           budgetStatus.textContent = "Orçamento: não definido";
+        }
+
+        const mode = filterType.value;
+        const visible = mode === "all" ? transactions : transactions.filter((t) => t.type === mode);
+
+        txList.innerHTML = "";
+        if (!visible.length) {
+          const empty = document.createElement("li");
+          empty.className = "tx-meta";
+          empty.textContent = "Nenhum lançamento encontrado para este filtro.";
+          txList.appendChild(empty);
+        } else {
+          for (const tx of visible) {
+            const li = document.createElement("li");
+            li.className = "tx-item";
+
+            const left = document.createElement("div");
+            const title = document.createElement("div");
+            title.textContent = tx.description || "Sem descrição";
+            const meta = document.createElement("div");
+            meta.className = "tx-meta";
+            meta.textContent = tx.category || "Outros";
+            left.append(title, meta);
+
+            const right = document.createElement("div");
+            right.className = "row";
+
+            const val = document.createElement("strong");
+            const isIncome = tx.type === "income";
+            val.style.color = isIncome ? "var(--green)" : "var(--red)";
+            val.textContent = `${isIncome ? "+" : "-"}${fmtBRL(tx.amount)}`;
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "btn btn-ghost";
+            delBtn.style.padding = "6px 10px";
+            delBtn.textContent = "Excluir";
+            delBtn.addEventListener("click", async () => {
+              if (!currentUser || !zp?.bridge?.db) return;
+              try {
+                await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", tx.id));
+                financeMsg.textContent = "Lançamento excluído.";
+              } catch {
+                financeMsg.textContent = "Não foi possível excluir o lançamento.";
+              }
+            });
+
+            right.append(val, delBtn);
+            li.append(left, right);
+            txList.appendChild(li);
+          }
+        }
+      }
+
+      function startListeners(user) {
+        stopListeners();
+        const db = zp?.bridge?.db;
+        if (!db || !user) return;
+
+        try {
+          const q = query(
+            collection(db, "users", user.uid, "transactions"),
+            orderBy("createdAt", "desc"),
+            limit(100)
+          );
+          unsubTx = onSnapshot(q, (snap) => {
+            transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            renderFinance();
+          }, () => {
+            financeMsg.textContent = "Erro ao sincronizar lançamentos.";
+          });
+
+          const budgetRef = doc(db, "users", user.uid, "settings", "budget");
+          unsubBudget = onSnapshot(budgetRef, (snap) => {
+            currentBudget = snap.exists() ? Number(snap.data().monthly || 0) : 0;
+            if (currentBudget > 0 && !budgetInput.value) {
+              budgetInput.value = String(currentBudget);
+            }
+            renderFinance();
+          });
+
+          const subRef = doc(db, "users", user.uid, "profile", "subscription");
+          unsubSub = onSnapshot(subRef, (snap) => {
+            const data = snap.exists() ? snap.data() : null;
+            const expiresAtMs = data?.expiresAt ? Date.parse(data.expiresAt) : null;
+            const notExpired = !expiresAtMs || Number.isNaN(expiresAtMs) || expiresAtMs > Date.now();
+            const tier = data?.plan;
+
+            isPaidActive =
+              (tier === "basic" || tier === "medium" || tier === "pro") &&
+              data?.status === "active" &&
+              notExpired;
+
+            activePlan = isPaidActive ? tier : "free";
+
+            if (isPaidActive) {
+              const label = activePlan === "medium" ? "Plano Médio ativo" : "Plano Básico ativo";
+              planBadge.textContent = label;
+              planStatusText.textContent = data?.expiresAt
+                ? `Ativo até ${new Date(data.expiresAt).toLocaleDateString("pt-BR")}`
+                : "Ativo (Pix manual)";
+              pixBox.style.display = "none";
+            } else {
+              planBadge.textContent = "Plano Free";
+              planStatusText.textContent = `Plano Free (até ${FREE_TX_LIMIT} lançamentos) — escolha Básico ou Médio e envie o Pix.`;
+              pixBox.style.display = "grid";
+            }
+            renderFinance();
+          }, () => {
+            planBadge.textContent = "Plano Free";
+          });
+        } catch {
+          financeMsg.textContent = "Não foi possível iniciar a sincronização.";
+        }
+      }
+
+      function renderAuth(user) {
+        currentUser = user;
+        if (user) {
+          authStatus.textContent = `Sessão ativa: ${user.email}`;
+          sessionEmail.textContent = user.email;
+          sessionBar.style.display = "flex";
+          authCard.style.display = "none";
+          financeCard.style.display = "block";
+          updateBillingUI(user);
+          startListeners(user);
+        } else {
+          authStatus.textContent = "Entre ou crie uma conta para sincronizar seus dados.";
+          sessionBar.style.display = "none";
+          authCard.style.display = "block";
+          financeCard.style.display = "none";
+          stopListeners();
+          updateBillingUI(null);
+          transactions = [];
+          currentBudget = 0;
+          renderFinance();
+        }
+      }
+
+      let auth = null;
+      try {
+        const appMod = await import("./src/js/app.js");
+        if (typeof appMod.bootZinPay === "function") {
+          zp = await appMod.bootZinPay((user) => renderAuth(user));
+        } else {
+          const bridgeMod = await import("./src/js/firebase-bridge.js");
+          zp = { bridge: await bridgeMod.initFirebaseBridge((user) => renderAuth(user)) };
+        }
+        auth = zp?.bridge?.auth || null;
+      } catch (err) {
+        console.error(err);
+        authStatus.textContent = "Falha ao carregar o módulo Firebase. Verifique src/js/app.js.";
+      }
+
+      if (auth) {
+        renderAuth(auth.currentUser);
+        onAuthStateChanged(auth, (user) => renderAuth(user));
+      } else {
+        authStatus.textContent = "Autenticação não inicializada. Recarregue a página.";
+      }
+
+      planChoice.addEventListener("change", () => refreshWhatsAppLink(currentUser));
+
+      btnCopyUid.addEventListener("click", async () => {
+        if (!currentUser) return;
+        try {
+          await navigator.clipboard.writeText(currentUser.uid);
+          billingMsg.textContent = "UID copiado.";
+        } catch {
+          billingMsg.textContent = "Selecione e copie o UID manualmente.";
+        }
+      });
+
+      adminActivateForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const db = zp?.bridge?.db;
+        if (!currentUser || currentUser.uid !== ADMIN_UID || !db) return;
+
+        const targetUid = adminTargetUid.value.trim();
+        const tier = adminPlanTier.value;
+        const days = Number(adminPlanDays.value);
+        if (!targetUid) return;
+
+        try {
+          const subRef = doc(db, "users", targetUid, "profile", "subscription");
+          if (tier === "free") {
+            await setDoc(
+              subRef,
+              { plan: "free", status: "inactive", method: "pix_manual", updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+            adminMsg.textContent = `Plano revogado para ${targetUid}.`;
+          } else {
+            const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+            await setDoc(
+              subRef,
+              { plan: tier, status: "active", method: "pix_manual", expiresAt, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+            adminMsg.textContent = `Plano ${tier} ativado (${days} dias) para ${targetUid}.`;
+          }
+          adminTargetUid.value = "";
+        } catch {
+          adminMsg.textContent = "Falha ao atualizar assinatura. Verifique o UID e as regras do Firestore.";
+        }
+      });
+
+      authForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        authMsg.textContent = "";
+        if (!auth) {
+          authMsg.textContent = "Autenticação não inicializada. Recarregue a página.";
+          return;
+        }
+        try {
+          await signInWithEmailAndPassword(auth, emailInput.value.trim(), passInput.value);
+        } catch (err) {
+          authMsg.textContent = friendlyAuthError(err);
+        }
+      });
+
+      el("btn-register").addEventListener("click", async () => {
+        authMsg.textContent = "";
+        if (!auth) {
+          authMsg.textContent = "Autenticação não inicializada. Recarregue a página.";
+          return;
+        }
+        const email = emailInput.value.trim();
+        const pass = passInput.value;
+        if (!email || pass.length < 6) {
+          authMsg.textContent = "Informe um e-mail válido e senha com pelo menos 6 caracteres.";
+          return;
+        }
+        try {
+          await createUserWithEmailAndPassword(auth, email, pass);
+          authMsg.textContent = "Conta criada com sucesso.";
+        } catch (err) {
+          authMsg.textContent = friendlyAuthError(err);
+        }
+      });
+
+      el("btn-reset").addEventListener("click", async () => {
+        authMsg.textContent = "";
+        if (!auth) {
+          authMsg.textContent = "Autenticação não inicializada. Recarregue a página.";
+          return;
+        }
+        const email = emailInput.value.trim();
+        if (!email) {
+          authMsg.textContent = "Digite seu e-mail acima para enviar o link de recuperação.";
+          return;
+        }
+        try {
+          await sendPasswordResetEmail(auth, email);
+          authMsg.textContent = "E-mail de recuperação enviado. Confira sua caixa de entrada e spam.";
+        } catch {
+          authMsg.textContent = "Não foi possível enviar o e-mail de recuperação.";
+        }
+      });
+
+      el("btn-logout").addEventListener("click", async () => {
+        if (!auth) return;
+        await signOut(auth);
+      });
+
+      el("btn-export").addEventListener("click", () => {
+        if (typeof zp?.exportLGPD === "function") {
+          zp.exportLGPD();
+        } else {
+          financeMsg.textContent = "Exportação LGPD indisponível.";
+        }
+      });
+
+      budgetForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!currentUser || !zp?.bridge?.db) return;
+        const monthly = Math.max(0, Number(budgetInput.value) || 0);
+        try {
+          await setDoc(doc(zp.bridge.db, "users", currentUser.uid, "settings", "budget"), { monthly }, { merge: true });
+          financeMsg.textContent = "Orçamento salvo.";
+        } catch {
+          financeMsg.textContent = "Não foi possível salvar o orçamento.";
+        }
+      });
+
+      txForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!currentUser || !zp?.bridge?.db) return;
+        if (!isPaidActive && transactions.length >= FREE_TX_LIMIT) {
+          financeMsg.textContent = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico ou Médio via Pix.`;
+          billingCard.scrollIntoView({ behavior: "smooth" });
+          return;
+        }
+        const amount = Number(txAmount.value);
+        const description = txDesc.value.trim();
+        if (!amount || amount <= 0 || !description) return;
+        try {
+          await addDoc(collection(zp.bridge.db, "users", currentUser.uid, "transactions"), {
+            type: txType.value,
+            category: txCategory.value,
+            amount,
+            description,
+            createdAt: new Date().toISOString()
+          });
+          txAmount.value = "";
+          txDesc.value = "";
+          financeMsg.textContent = "Lançamento salvo.";
+        } catch {
+          financeMsg.textContent = "Não foi possível salvar o lançamento.";
+        }
+      });
+
+      el("btn-undo").addEventListener("click", async () => {
+        if (!currentUser || !zp?.bridge?.db || !transactions.length) return;
+        try {
+          await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", transactions[0].id));
+          financeMsg.textContent = "Último lançamento desfeito.";
+        } catch {
+          financeMsg.textContent = "Não foi possível desfazer o lançamento.";
+        }
+      });
+
+      filterType.addEventListener("change", renderFinance);
+    </script>
+  </body>
+</html>
