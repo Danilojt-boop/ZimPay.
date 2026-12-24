@@ -1,13 +1,11 @@
-// Ponte base do Firebase / Firestore para o ZinPay
-// Substitua os valores abaixo pelas credenciais reais do seu projeto no Firebase Console.
-
 export const firebaseConfig = {
-  apiKey: "SUA_API_KEY",
-  authDomain: "SEU_PROJETO.firebaseapp.com",
-  projectId: "SEU_PROJECT_ID",
-  storageBucket: "SEU_PROJETO.appspot.com",
-  messagingSenderId: "SEU_SENDER_ID",
-  appId: "SEU_APP_ID"
+  apiKey: "AIzaSyC3--D2BA2lztEPd3zbTYy0qI_VpI-IQ3Y",
+  authDomain: "zinpay-7c40d.firebaseapp.com",
+  projectId: "zinpay-7c40d",
+  storageBucket: "zinpay-7c40d.firebasestorage.app",
+  messagingSenderId: "783491377185",
+  appId: "1:783491377185:web:0934ec5c4686ff89419b60",
+  measurementId: "G-20MW0K4D9K"
 };
 
 export function createBridgeState() {
