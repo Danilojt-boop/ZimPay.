@@ -43,8 +43,16 @@ export function undoLastTransaction(state) {
   return next;
 }
 
-export async function bootZinPay() {
-  const bridge = await initFirebaseBridge();
+export async function bootZinPay(onUserChange) {
+  const bridge = await initFirebaseBridge((user) => {
+    if (window.ZinPay) {
+      window.ZinPay.bridge.user = user;
+    }
+    if (typeof onUserChange === "function") {
+      onUserChange(user);
+    }
+  });
+
   await registerServiceWorker();
   const state = loadState();
 
@@ -62,9 +70,9 @@ export async function bootZinPay() {
     exportLGPD: () => exportUserDataJSON(window.ZinPay.state)
   };
 
+  if (typeof onUserChange === "function") {
+    onUserChange(bridge.user ?? null);
+  }
+
   return window.ZinPay;
 }
-
-document.addEventListener("DOMContentLoaded", () => {
-  bootZinPay();
-});
