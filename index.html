@@ -15,12 +15,29 @@
         <p id="auth-status">A verificar sessão...</p>
 
         <form id="auth-form" style="display: grid; gap: 10px; margin: 16px 0;">
-          <input id="email" type="email" placeholder="E-mail" required style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;" />
-          <input id="password" type="password" placeholder="Senha (mín. 6 caracteres)" minlength="6" required style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;" />
+          <input
+            id="email"
+            type="email"
+            placeholder="E-mail"
+            required
+            style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;"
+          />
+          <input
+            id="password"
+            type="password"
+            placeholder="Senha (mín. 6 caracteres)"
+            minlength="6"
+            required
+            style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;"
+          />
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button class="btn" id="btn-login" type="submit">Entrar</button>
-            <button class="btn" id="btn-register" type="button" style="background: #334155; color: #f8fafc;">Criar conta</button>
-            <button class="btn" id="btn-logout" type="button" style="background: #ef4444; color: #fff; display: none;">Sair</button>
+            <button class="btn" id="btn-register" type="button" style="background: #334155; color: #f8fafc;">
+              Criar conta
+            </button>
+            <button class="btn" id="btn-logout" type="button" style="background: #ef4444; color: #fff; display: none;">
+              Sair
+            </button>
           </div>
         </form>
 
@@ -29,9 +46,7 @@
       </section>
     </main>
 
-    <script type="module" src="./src/js/app.js"></script>
     <script type="module">
-      import { bootZinPay } from "./src/js/app.js";
       import {
         signInWithEmailAndPassword,
         createUserWithEmailAndPassword,
@@ -47,7 +62,9 @@
       const btnExport = document.getElementById("btn-export");
       const formEl = document.getElementById("auth-form");
 
-      const zp = await bootZinPay((user) => {
+      let zp = null;
+
+      function renderAuthState(user) {
         if (user) {
           statusEl.textContent = `Sessão ativa: ${user.email}`;
           btnLogout.style.display = "inline-flex";
@@ -55,11 +72,29 @@
           statusEl.textContent = "Sem sessão iniciada. Entra ou cria uma conta.";
           btnLogout.style.display = "none";
         }
-      });
+      }
+
+      try {
+        const appMod = await import("./src/js/app.js");
+        if (typeof appMod.bootZinPay === "function") {
+          zp = await appMod.bootZinPay((user) => renderAuthState(user));
+        } else {
+          const bridgeMod = await import("./src/js/firebase-bridge.js");
+          zp = { bridge: await bridgeMod.initFirebaseBridge((user) => renderAuthState(user)) };
+        }
+      } catch (err) {
+        console.error("Erro ao iniciar ZinPay:", err);
+        statusEl.textContent = "Falha ao iniciar sessão (ver Console).";
+        msgEl.textContent = err.message;
+      }
 
       formEl.addEventListener("submit", async (e) => {
         e.preventDefault();
         msgEl.textContent = "";
+        if (!zp?.bridge?.auth) {
+          msgEl.textContent = "Firebase ainda não inicializado.";
+          return;
+        }
         try {
           await signInWithEmailAndPassword(zp.bridge.auth, emailEl.value.trim(), passEl.value);
           msgEl.textContent = "Login efetuado com sucesso.";
@@ -70,6 +105,10 @@
 
       btnRegister.addEventListener("click", async () => {
         msgEl.textContent = "";
+        if (!zp?.bridge?.auth) {
+          msgEl.textContent = "Firebase ainda não inicializado.";
+          return;
+        }
         try {
           await createUserWithEmailAndPassword(zp.bridge.auth, emailEl.value.trim(), passEl.value);
           msgEl.textContent = "Conta criada com sucesso.";
@@ -79,12 +118,17 @@
       });
 
       btnLogout.addEventListener("click", async () => {
+        if (!zp?.bridge?.auth) return;
         await signOut(zp.bridge.auth);
         msgEl.textContent = "Sessão encerrada.";
       });
 
       btnExport.addEventListener("click", () => {
-        zp.exportLGPD();
+        if (typeof zp?.exportLGPD === "function") {
+          zp.exportLGPD();
+        } else {
+          msgEl.textContent = "Exportação LGPD indisponível neste módulo.";
+        }
       });
     </script>
   </body>
