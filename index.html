@@ -53,6 +53,21 @@
         color: #34d399;
         border: 1px solid rgba(16, 185, 129, 0.35);
       }
+      .badge-warn {
+        background: rgba(245, 158, 11, 0.16);
+        color: #fcd34d;
+        border-color: rgba(245, 158, 11, 0.4);
+      }
+      .badge-over {
+        background: rgba(239, 68, 68, 0.16);
+        color: #fca5a5;
+        border-color: rgba(239, 68, 68, 0.45);
+      }
+      .badge-muted {
+        background: rgba(148, 163, 184, 0.14);
+        color: #cbd5e1;
+        border-color: rgba(148, 163, 184, 0.3);
+      }
       .card {
         background: var(--card);
         border: 1px solid var(--border);
@@ -119,6 +134,7 @@
         border-radius: 10px;
         background: var(--panel);
         border: 1px solid var(--border);
+        flex-wrap: wrap;
       }
       .tx-meta { color: var(--muted); font-size: 0.82rem; }
       .footer-note { color: var(--muted); font-size: 0.82rem; text-align: center; }
@@ -204,6 +220,7 @@
           <h3 style="margin: 0 0 8px; font-size: 1rem;">Painel Admin — Ativar cliente</h3>
           <form id="admin-activate-form" class="row">
             <input id="admin-target-uid" class="field" type="text" placeholder="UID do cliente" required style="flex: 1; min-width: 200px;" />
+            <input id="admin-target-label" class="field" type="text" placeholder="Nome / e-mail (opcional)" style="flex: 1; min-width: 180px;" />
             <select id="admin-plan-tier" style="width: auto;">
               <option value="basic">Básico (R$ 19,99)</option>
               <option value="medium">Médio (R$ 29,99)</option>
@@ -216,6 +233,14 @@
             <button class="btn" type="submit">Aplicar no Firestore</button>
           </form>
           <p id="admin-msg" class="tx-meta" style="margin: 8px 0 0;"></p>
+
+          <div style="margin-top: 16px;">
+            <div class="row" style="justify-content: space-between;">
+              <h4 style="margin: 0; font-size: 0.95rem;">Clientes e vencimentos</h4>
+              <span id="admin-clients-count" class="tx-meta">0 registros</span>
+            </div>
+            <ul id="admin-clients-list" class="tx-list"></ul>
+          </div>
         </div>
       </section>
 
@@ -345,9 +370,12 @@
       const adminBox = el("admin-box");
       const adminActivateForm = el("admin-activate-form");
       const adminTargetUid = el("admin-target-uid");
+      const adminTargetLabel = el("admin-target-label");
       const adminPlanTier = el("admin-plan-tier");
       const adminPlanDays = el("admin-plan-days");
       const adminMsg = el("admin-msg");
+      const adminClientsCount = el("admin-clients-count");
+      const adminClientsList = el("admin-clients-list");
 
       const sumIncome = el("sum-income");
       const sumExpense = el("sum-expense");
@@ -370,9 +398,11 @@
       let currentUser = null;
       let currentBudget = 0;
       let transactions = [];
+      let adminClients = [];
       let unsubTx = null;
       let unsubBudget = null;
       let unsubSub = null;
+      let unsubAdminClients = null;
       let activePlan = "free";
       let isPaidActive = false;
 
@@ -399,6 +429,7 @@
         if (unsubTx) { unsubTx(); unsubTx = null; }
         if (unsubBudget) { unsubBudget(); unsubBudget = null; }
         if (unsubSub) { unsubSub(); unsubSub = null; }
+        if (unsubAdminClients) { unsubAdminClients(); unsubAdminClients = null; }
       }
 
       function refreshWhatsAppLink(user) {
@@ -410,6 +441,79 @@
         btnWhatsappProof.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${text}`;
       }
 
+      function renderAdminClients() {
+        adminClientsList.innerHTML = "";
+        adminClientsCount.textContent = `${adminClients.length} registro${adminClients.length === 1 ? "" : "s"}`;
+
+        if (!adminClients.length) {
+          const empty = document.createElement("li");
+          empty.className = "tx-meta";
+          empty.textContent = "Nenhum cliente registrado ainda. Ao ativar um UID acima, ele aparecerá aqui.";
+          adminClientsList.appendChild(empty);
+          return;
+        }
+
+        const now = Date.now();
+        const sorted = [...adminClients].sort((a, b) => {
+          const aExp = a.expiresAt ? Date.parse(a.expiresAt) : 0;
+          const bExp = b.expiresAt ? Date.parse(b.expiresAt) : 0;
+          return aExp - bExp;
+        });
+
+        for (const c of sorted) {
+          const li = document.createElement("li");
+          li.className = "tx-item";
+
+          const left = document.createElement("div");
+          const title = document.createElement("div");
+          const labelText = c.label ? `${c.label} — ` : "";
+          title.textContent = `${labelText}${c.uid}`;
+          title.style.wordBreak = "break-all";
+
+          const meta = document.createElement("div");
+          meta.className = "tx-meta";
+          const planName = c.plan === "medium" ? "Médio (R$ 29,99)" : c.plan === "basic" ? "Básico (R$ 19,99)" : "Free";
+          const expMs = c.expiresAt ? Date.parse(c.expiresAt) : null;
+          const expStr = expMs && !Number.isNaN(expMs) ? new Date(expMs).toLocaleDateString("pt-BR") : "-";
+          meta.textContent = `Plano: ${planName} • Vencimento: ${expStr}`;
+          left.append(title, meta);
+
+          const right = document.createElement("div");
+          right.className = "row";
+
+          const statusBadge = document.createElement("span");
+          statusBadge.className = "badge";
+          if (c.status !== "active" || c.plan === "free") {
+            statusBadge.classList.add("badge-muted");
+            statusBadge.textContent = "Revogado";
+          } else if (expMs && expMs < now) {
+            statusBadge.classList.add("badge-over");
+            statusBadge.textContent = "Vencido";
+          } else if (expMs && expMs - now <= 3 * 24 * 60 * 60 * 1000) {
+            statusBadge.classList.add("badge-warn");
+            statusBadge.textContent = "Vence em breve";
+          } else {
+            statusBadge.textContent = "Ativo";
+          }
+
+          const loadBtn = document.createElement("button");
+          loadBtn.type = "button";
+          loadBtn.className = "btn btn-ghost";
+          loadBtn.style.padding = "6px 10px";
+          loadBtn.textContent = "Carregar UID";
+          loadBtn.addEventListener("click", () => {
+            adminTargetUid.value = c.uid;
+            adminTargetLabel.value = c.label || "";
+            adminPlanTier.value = c.plan === "medium" || c.plan === "basic" ? c.plan : "free";
+            adminTargetUid.focus();
+          });
+
+          right.append(statusBadge, loadBtn);
+          li.append(left, right);
+          adminClientsList.appendChild(li);
+        }
+      }
+
       function updateBillingUI(user) {
         if (!user) {
           planBadge.style.display = "none";
@@ -417,6 +521,7 @@
           adminBox.style.display = "none";
           activePlan = "free";
           isPaidActive = false;
+          adminClients = [];
           clearLimitAlert();
           return;
         }
@@ -572,6 +677,19 @@
           }, () => {
             planBadge.textContent = "Plano Free";
           });
+
+          if (user.uid === ADMIN_UID) {
+            unsubAdminClients = onSnapshot(
+              collection(db, "admin_subscriptions"),
+              (snap) => {
+                adminClients = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+                renderAdminClients();
+              },
+              () => {
+                adminMsg.textContent = "Libere a coleção admin_subscriptions nas regras do Firestore para ver a lista.";
+              }
+            );
+          }
         } catch {
           financeMsg.textContent = "Não foi possível iniciar a sincronização.";
         }
@@ -640,29 +758,29 @@
         if (!currentUser || currentUser.uid !== ADMIN_UID || !db) return;
 
         const targetUid = adminTargetUid.value.trim();
+        const label = adminTargetLabel.value.trim();
         const tier = adminPlanTier.value;
         const days = Number(adminPlanDays.value);
         if (!targetUid) return;
 
         try {
           const subRef = doc(db, "users", targetUid, "profile", "subscription");
+          const adminSubRef = doc(db, "admin_subscriptions", targetUid);
+
           if (tier === "free") {
-            await setDoc(
-              subRef,
-              { plan: "free", status: "inactive", method: "pix_manual", updatedAt: serverTimestamp() },
-              { merge: true }
-            );
+            const payload = { plan: "free", status: "inactive", method: "pix_manual", updatedAt: serverTimestamp() };
+            await setDoc(subRef, payload, { merge: true });
+            await setDoc(adminSubRef, { ...payload, label, expiresAt: null }, { merge: true });
             adminMsg.textContent = `Plano revogado para ${targetUid}.`;
           } else {
             const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-            await setDoc(
-              subRef,
-              { plan: tier, status: "active", method: "pix_manual", expiresAt, updatedAt: serverTimestamp() },
-              { merge: true }
-            );
+            const payload = { plan: tier, status: "active", method: "pix_manual", expiresAt, updatedAt: serverTimestamp() };
+            await setDoc(subRef, payload, { merge: true });
+            await setDoc(adminSubRef, { ...payload, label }, { merge: true });
             adminMsg.textContent = `Plano ${tier} ativado (${days} dias) para ${targetUid}.`;
           }
           adminTargetUid.value = "";
+          adminTargetLabel.value = "";
         } catch {
           adminMsg.textContent = "Falha ao atualizar assinatura. Verifique o UID e as regras do Firestore.";
         }
