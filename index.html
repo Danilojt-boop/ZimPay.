@@ -731,6 +731,8 @@
         const monthly = Math.max(0, Number(budgetInput.value) || 0);
         try {
           await setDoc(doc(zp.bridge.db, "users", currentUser.uid, "settings", "budget"), { monthly }, { merge: true });
+          currentBudget = monthly;
+          renderFinance();
           financeMsg.textContent = "Orçamento salvo.";
         } catch {
           financeMsg.textContent = "Não foi possível salvar o orçamento.";
