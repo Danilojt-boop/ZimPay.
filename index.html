@@ -50,7 +50,8 @@
       import {
         signInWithEmailAndPassword,
         createUserWithEmailAndPassword,
-        signOut
+        signOut,
+        onAuthStateChanged
       } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
       const statusEl = document.getElementById("auth-status");
@@ -86,6 +87,12 @@
         console.error("Erro ao iniciar ZinPay:", err);
         statusEl.textContent = "Falha ao iniciar sessão (ver Console).";
         msgEl.textContent = err.message;
+      }
+
+      const authInstance = zp?.bridge?.auth;
+      if (authInstance) {
+        renderAuthState(authInstance.currentUser);
+        onAuthStateChanged(authInstance, (user) => renderAuthState(user));
       }
 
       formEl.addEventListener("submit", async (e) => {
