@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="./src/styles/main.css" />
   </head>
   <body>
-    <main class="container">
+    <main class="container" style="display: grid; gap: 16px; max-width: 720px; margin: 24px auto;">
       <section class="card" id="auth-card">
         <h1>ZinPay</h1>
         <p id="auth-status">A verificar sessão...</p>
@@ -44,6 +44,72 @@
         <button class="btn" id="btn-export" type="button">Exportar dados (LGPD)</button>
         <p id="auth-msg" style="margin-top: 12px; color: #94a3b8;"></p>
       </section>
+
+      <section class="card" id="finance-card" style="display: none;">
+        <h2>Resumo e lançamentos</h2>
+
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0;">
+          <div style="padding: 12px; border-radius: 10px; background: #0f172a;">
+            <small style="color: #94a3b8;">Entradas</small>
+            <div id="sum-income" style="font-size: 1.15rem; font-weight: 700; color: #10b981;">0,00</div>
+          </div>
+          <div style="padding: 12px; border-radius: 10px; background: #0f172a;">
+            <small style="color: #94a3b8;">Saídas</small>
+            <div id="sum-expense" style="font-size: 1.15rem; font-weight: 700; color: #f87171;">0,00</div>
+          </div>
+          <div style="padding: 12px; border-radius: 10px; background: #0f172a;">
+            <small style="color: #94a3b8;">Saldo</small>
+            <div id="sum-balance" style="font-size: 1.15rem; font-weight: 700; color: #f8fafc;">0,00</div>
+          </div>
+        </div>
+
+        <form id="budget-form" style="display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0;">
+          <input
+            id="budget-input"
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder="Orçamento mensal (ex.: 2500)"
+            style="flex: 1; min-width: 180px; padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;"
+          />
+          <button class="btn" type="submit" style="background: #334155; color: #f8fafc;">Guardar orçamento</button>
+        </form>
+        <p id="budget-status" style="color: #94a3b8; margin-bottom: 12px;">Orçamento: não definido</p>
+
+        <form id="tx-form" style="display: grid; gap: 10px; margin-bottom: 14px;">
+          <div style="display: grid; grid-template-columns: 140px 1fr 1fr; gap: 8px;">
+            <select id="tx-type" style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;">
+              <option value="income">Entrada</option>
+              <option value="expense">Saída</option>
+            </select>
+            <input
+              id="tx-amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              placeholder="Valor"
+              required
+              style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;"
+            />
+            <input
+              id="tx-desc"
+              type="text"
+              placeholder="Descrição (ex.: Mercado)"
+              required
+              style="padding: 10px; border-radius: 8px; border: 1px solid rgba(148,163,184,.3); background: #0f172a; color: #f8fafc;"
+            />
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn" type="submit">Registar lançamento</button>
+            <button class="btn" id="btn-undo" type="button" style="background: #475569; color: #f8fafc;">
+              Desfazer último
+            </button>
+          </div>
+        </form>
+
+        <ul id="tx-list" style="list-style: none; padding: 0; margin: 0; display: grid; gap: 8px;"></ul>
+        <p id="finance-msg" style="margin-top: 12px; color: #94a3b8;"></p>
+      </section>
     </main>
 
     <script type="module">
@@ -53,6 +119,17 @@
         signOut,
         onAuthStateChanged
       } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+      import {
+        collection,
+        doc,
+        addDoc,
+        deleteDoc,
+        setDoc,
+        onSnapshot,
+        query,
+        orderBy,
+        limit
+      } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
       const statusEl = document.getElementById("auth-status");
       const msgEl = document.getElementById("auth-msg");
@@ -63,15 +140,117 @@
       const btnExport = document.getElementById("btn-export");
       const formEl = document.getElementById("auth-form");
 
+      const financeCard = document.getElementById("finance-card");
+      const sumIncomeEl = document.getElementById("sum-income");
+      const sumExpenseEl = document.getElementById("sum-expense");
+      const sumBalanceEl = document.getElementById("sum-balance");
+      const budgetForm = document.getElementById("budget-form");
+      const budgetInput = document.getElementById("budget-input");
+      const budgetStatus = document.getElementById("budget-status");
+      const txForm = document.getElementById("tx-form");
+      const txType = document.getElementById("tx-type");
+      const txAmount = document.getElementById("tx-amount");
+      const txDesc = document.getElementById("tx-desc");
+      const btnUndo = document.getElementById("btn-undo");
+      const txList = document.getElementById("tx-list");
+      const financeMsg = document.getElementById("finance-msg");
+
       let zp = null;
+      let currentUser = null;
+      let currentBudget = 0;
+      let currentTransactions = [];
+      let unsubTx = null;
+      let unsubBudget = null;
+
+      const fmt = (n) => Number(n || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      function stopListeners() {
+        if (unsubTx) { unsubTx(); unsubTx = null; }
+        if (unsubBudget) { unsubBudget(); unsubBudget = null; }
+      }
+
+      function renderSummary() {
+        let income = 0;
+        let expense = 0;
+
+        txList.innerHTML = "";
+        for (const tx of currentTransactions) {
+          const val = Number(tx.amount) || 0;
+          if (tx.type === "income") income += val;
+          else expense += val;
+
+          const li = document.createElement("li");
+          li.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:8px; background:#0f172a;";
+          const sign = tx.type === "income" ? "+" : "-";
+          const color = tx.type === "income" ? "#10b981" : "#f87171";
+          const span = document.createElement("span");
+          span.textContent = tx.description || "Sem descrição";
+          const strong = document.createElement("strong");
+          strong.style.color = color;
+          strong.textContent = `${sign}${fmt(val)}`;
+          li.append(span, strong);
+          txList.appendChild(li);
+        }
+
+        const balance = income - expense;
+        sumIncomeEl.textContent = fmt(income);
+        sumExpenseEl.textContent = fmt(expense);
+        sumBalanceEl.textContent = fmt(balance);
+
+        if (currentBudget > 0) {
+          const remaining = currentBudget - expense;
+          budgetStatus.textContent = `Orçamento: ${fmt(currentBudget)} | Gasto: ${fmt(expense)} | Restante: ${fmt(remaining)}`;
+        } else {
+          budgetStatus.textContent = "Orçamento: não definido";
+        }
+
+        if (window.ZinPay) {
+          window.ZinPay.state = {
+            transactions: currentTransactions,
+            budgets: currentBudget > 0 ? [{ monthly: currentBudget }] : []
+          };
+        }
+      }
+
+      function startUserListeners(user) {
+        stopListeners();
+        const db = zp?.bridge?.db;
+        if (!db || !user) return;
+
+        const txCol = collection(db, "users", user.uid, "transactions");
+        const q = query(txCol, orderBy("createdAt", "desc"), limit(50));
+        unsubTx = onSnapshot(q, (snap) => {
+          currentTransactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderSummary();
+        }, (err) => {
+          financeMsg.textContent = `Erro ao ler lançamentos: ${err.message}`;
+        });
+
+        const budgetRef = doc(db, "users", user.uid, "settings", "budget");
+        unsubBudget = onSnapshot(budgetRef, (snap) => {
+          currentBudget = snap.exists() ? Number(snap.data().monthly || 0) : 0;
+          if (currentBudget > 0 && !budgetInput.value) {
+            budgetInput.value = String(currentBudget);
+          }
+          renderSummary();
+        });
+      }
 
       function renderAuthState(user) {
+        currentUser = user;
         if (user) {
           statusEl.textContent = `Sessão ativa: ${user.email}`;
           btnLogout.style.display = "inline-flex";
+          financeCard.style.display = "block";
+          startUserListeners(user);
         } else {
           statusEl.textContent = "Sem sessão iniciada. Entra ou cria uma conta.";
           btnLogout.style.display = "none";
+          financeCard.style.display = "none";
+          stopListeners();
+          currentTransactions = [];
+          currentBudget = 0;
+          renderSummary();
         }
       }
 
@@ -98,10 +277,7 @@
       formEl.addEventListener("submit", async (e) => {
         e.preventDefault();
         msgEl.textContent = "";
-        if (!zp?.bridge?.auth) {
-          msgEl.textContent = "Firebase ainda não inicializado.";
-          return;
-        }
+        if (!zp?.bridge?.auth) return;
         try {
           await signInWithEmailAndPassword(zp.bridge.auth, emailEl.value.trim(), passEl.value);
           msgEl.textContent = "Login efetuado com sucesso.";
@@ -112,10 +288,7 @@
 
       btnRegister.addEventListener("click", async () => {
         msgEl.textContent = "";
-        if (!zp?.bridge?.auth) {
-          msgEl.textContent = "Firebase ainda não inicializado.";
-          return;
-        }
+        if (!zp?.bridge?.auth) return;
         try {
           await createUserWithEmailAndPassword(zp.bridge.auth, emailEl.value.trim(), passEl.value);
           msgEl.textContent = "Conta criada com sucesso.";
@@ -135,6 +308,51 @@
           zp.exportLGPD();
         } else {
           msgEl.textContent = "Exportação LGPD indisponível neste módulo.";
+        }
+      });
+
+      budgetForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!currentUser || !zp?.bridge?.db) return;
+        const monthly = Math.max(0, Number(budgetInput.value) || 0);
+        try {
+          await setDoc(doc(zp.bridge.db, "users", currentUser.uid, "settings", "budget"), { monthly }, { merge: true });
+          financeMsg.textContent = "Orçamento guardado no Firestore.";
+        } catch (err) {
+          financeMsg.textContent = `Erro ao guardar orçamento: ${err.message}`;
+        }
+      });
+
+      txForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!currentUser || !zp?.bridge?.db) return;
+        const amount = Number(txAmount.value);
+        const description = txDesc.value.trim();
+        if (!amount || amount <= 0 || !description) return;
+
+        try {
+          await addDoc(collection(zp.bridge.db, "users", currentUser.uid, "transactions"), {
+            type: txType.value,
+            amount,
+            description,
+            createdAt: new Date().toISOString()
+          });
+          txAmount.value = "";
+          txDesc.value = "";
+          financeMsg.textContent = "Lançamento guardado.";
+        } catch (err) {
+          financeMsg.textContent = `Erro ao registar: ${err.message}`;
+        }
+      });
+
+      btnUndo.addEventListener("click", async () => {
+        if (!currentUser || !zp?.bridge?.db || !currentTransactions.length) return;
+        const last = currentTransactions[0];
+        try {
+          await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", last.id));
+          financeMsg.textContent = "Último lançamento removido.";
+        } catch (err) {
+          financeMsg.textContent = `Erro ao desfazer: ${err.message}`;
         }
       });
     </script>
