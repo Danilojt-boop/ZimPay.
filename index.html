@@ -63,6 +63,11 @@
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 10px;
       }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
       .kpi {
         background: var(--panel);
         border: 1px solid var(--border);
@@ -117,7 +122,7 @@
       .tx-meta { color: var(--muted); font-size: 0.82rem; }
       .footer-note { color: var(--muted); font-size: 0.82rem; text-align: center; }
       @media (max-width: 640px) {
-        .grid-3 { grid-template-columns: 1fr; }
+        .grid-3, .grid-2 { grid-template-columns: 1fr; }
       }
     </style>
   </head>
@@ -127,6 +132,7 @@
         <div class="brand">
           <h1 style="margin: 0; font-size: 1.4rem;">ZinPay</h1>
           <span class="badge">Cloud Sync</span>
+          <span id="plan-badge" class="badge" style="display: none;">Plano Free</span>
         </div>
         <div class="row" id="session-bar" style="display: none;">
           <span id="session-email" class="tx-meta"></span>
@@ -149,6 +155,66 @@
           </div>
         </form>
         <p id="auth-msg" class="tx-meta" style="min-height: 20px;"></p>
+      </section>
+
+      <section class="card" id="billing-card" style="display: none;">
+        <div class="row" style="justify-content: space-between;">
+          <div>
+            <h2 style="margin: 0; font-size: 1.15rem;">Planos ZinPay</h2>
+            <p id="plan-status-text" class="tx-meta" style="margin: 4px 0 0;">Plano Free — liberação via Pix manual</p>
+          </div>
+        </div>
+
+        <div id="pix-box" style="margin-top: 14px; display: grid; gap: 10px;">
+          <div class="grid-2">
+            <div class="kpi">
+              <small>Plano Básico</small>
+              <strong style="font-size: 1.1rem;">R$ 19,99/mês</strong>
+              <span class="tx-meta">Lançamentos ilimitados, alertas 80%/100%, LGPD e exclusão por item.</span>
+            </div>
+            <div class="kpi">
+              <small>Plano Médio</small>
+              <strong style="font-size: 1.1rem;">R$ 29,99/mês</strong>
+              <span class="tx-meta">Tudo do Básico + prioridade no WhatsApp e suporte direto.</span>
+            </div>
+          </div>
+
+          <div class="kpi">
+            <small>Chave Pix para pagamento manual</small>
+            <strong id="pix-summary" style="font-size: 1rem;">macedodanilo043@gmail.com</strong>
+          </div>
+
+          <div class="row">
+            <select id="plan-choice" style="width: auto; min-width: 190px;">
+              <option value="basic">Básico — R$ 19,99</option>
+              <option value="medium">Médio — R$ 29,99</option>
+            </select>
+            <input id="client-uid-display" class="field" type="text" readonly style="flex: 1; min-width: 200px;" />
+            <button class="btn btn-sec" id="btn-copy-uid" type="button">Copiar UID</button>
+            <a class="btn" id="btn-whatsapp-proof" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration: none;">
+              Enviar comprovante no WhatsApp
+            </a>
+          </div>
+          <p id="billing-msg" class="tx-meta" style="margin: 0;"></p>
+        </div>
+
+        <div id="admin-box" style="display: none; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border);">
+          <h3 style="margin: 0 0 8px; font-size: 1rem;">Painel Admin — Ativar cliente</h3>
+          <form id="admin-activate-form" class="row">
+            <input id="admin-target-uid" class="field" type="text" placeholder="UID do cliente" required style="flex: 1; min-width: 200px;" />
+            <select id="admin-plan-tier" style="width: auto;">
+              <option value="basic">Básico (R$ 19,99)</option>
+              <option value="medium">Médio (R$ 29,99)</option>
+              <option value="free">Revogar (Free)</option>
+            </select>
+            <select id="admin-plan-days" style="width: auto;">
+              <option value="30">30 dias</option>
+              <option value="365">365 dias</option>
+            </select>
+            <button class="btn" type="submit">Aplicar no Firestore</button>
+          </form>
+          <p id="admin-msg" class="tx-meta" style="margin: 8px 0 0;"></p>
+        </div>
       </section>
 
       <section class="card" id="finance-card" style="display: none;">
@@ -236,14 +302,27 @@
         onSnapshot,
         query,
         orderBy,
-        limit
+        limit,
+        serverTimestamp
       } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+      const ADMIN_UID = "ZBSh38PPcUVARfPlTW8E6ww7dxC2";
+      const PIX_KEY = "macedodanilo043@gmail.com";
+      const WHATSAPP_NUMBER = "5583986204568";
+      const FREE_TX_LIMIT = 30;
+
+      const PLAN_CONFIG = {
+        basic: { label: "Básico", price: "R$ 19,99" },
+        medium: { label: "Médio", price: "R$ 29,99" }
+      };
 
       const el = (id) => document.getElementById(id);
 
       const sessionBar = el("session-bar");
       const sessionEmail = el("session-email");
+      const planBadge = el("plan-badge");
       const authCard = el("auth-card");
+      const billingCard = el("billing-card");
       const financeCard = el("finance-card");
       const authStatus = el("auth-status");
       const authMsg = el("auth-msg");
@@ -251,310 +330,15 @@
       const emailInput = el("email");
       const passInput = el("password");
 
-      const sumIncome = el("sum-income");
-      const sumExpense = el("sum-expense");
-      const sumBalance = el("sum-balance");
-      const budgetForm = el("budget-form");
-      const budgetInput = el("budget-input");
-      const budgetStatus = el("budget-status");
-      const budgetAlert = el("budget-alert");
+      const planStatusText = el("plan-status-text");
+      const pixBox = el("pix-box");
+      const pixSummary = el("pix-summary");
+      const planChoice = el("plan-choice");
+      const clientUidDisplay = el("client-uid-display");
+      const btnCopyUid = el("btn-copy-uid");
+      const btnWhatsappProof = el("btn-whatsapp-proof");
+      const billingMsg = el("billing-msg");
 
-      const txForm = el("tx-form");
-      const txType = el("tx-type");
-      const txCategory = el("tx-category");
-      const txAmount = el("tx-amount");
-      const txDesc = el("tx-desc");
-      const filterType = el("filter-type");
-      const txList = el("tx-list");
-      const financeMsg = el("finance-msg");
-
-      let zp = null;
-      let currentUser = null;
-      let currentBudget = 0;
-      let transactions = [];
-      let unsubTx = null;
-      let unsubBudget = null;
-
-      const fmtBRL = (n) =>
-        Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-      function friendlyAuthError(err) {
-        const code = err?.code || "";
-        if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
-          return "E-mail ou senha inválidos.";
-        }
-        if (code === "auth/email-already-in-use") return "Este e-mail já possui conta.";
-        if (code === "auth/weak-password") return "A senha deve ter pelo menos 6 caracteres.";
-        if (code === "auth/too-many-requests") return "Muitas tentativas. Aguarde alguns minutos.";
-        return "Não foi possível concluir a autenticação.";
-      }
-
-      function stopListeners() {
-        if (unsubTx) { unsubTx(); unsubTx = null; }
-        if (unsubBudget) { unsubBudget(); unsubBudget = null; }
-      }
-
-      function renderFinance() {
-        let income = 0;
-        let expense = 0;
-
-        for (const tx of transactions) {
-          const val = Number(tx.amount) || 0;
-          if (tx.type === "income") income += val;
-          else expense += val;
-        }
-
-        sumIncome.textContent = fmtBRL(income);
-        sumExpense.textContent = fmtBRL(expense);
-        sumBalance.textContent = fmtBRL(income - expense);
-
-        budgetAlert.className = "alert";
-        budgetAlert.textContent = "";
-
-        if (currentBudget > 0) {
-          const pct = (expense / currentBudget) * 100;
-          const remaining = currentBudget - expense;
-          budgetStatus.textContent =
-            `Orçamento: ${fmtBRL(currentBudget)} • Gasto: ${fmtBRL(expense)} (${pct.toFixed(0)}%) • Restante: ${fmtBRL(remaining)}`;
-          if (pct >= 100) {
-            budgetAlert.className = "alert alert-over";
-            budgetAlert.textContent = "Atenção: você ultrapassou o orçamento mensal definido.";
-          } else if (pct >= 80) {
-            budgetAlert.className = "alert alert-warn";
-            budgetAlert.textContent = "Aviso: você já utilizou 80% ou mais do orçamento mensal.";
-          }
-        } else {
-          budgetStatus.textContent = "Orçamento: não definido";
-        }
-
-        const mode = filterType.value;
-        const visible = mode === "all" ? transactions : transactions.filter((t) => t.type === mode);
-
-        txList.innerHTML = "";
-        if (!visible.length) {
-          const empty = document.createElement("li");
-          empty.className = "tx-meta";
-          empty.textContent = "Nenhum lançamento encontrado para este filtro.";
-          txList.appendChild(empty);
-        } else {
-          for (const tx of visible) {
-            const li = document.createElement("li");
-            li.className = "tx-item";
-
-            const left = document.createElement("div");
-            const title = document.createElement("div");
-            title.textContent = tx.description || "Sem descrição";
-            const meta = document.createElement("div");
-            meta.className = "tx-meta";
-            meta.textContent = tx.category || "Outros";
-            left.append(title, meta);
-
-            const right = document.createElement("div");
-            right.className = "row";
-
-            const val = document.createElement("strong");
-            const isIncome = tx.type === "income";
-            val.style.color = isIncome ? "var(--green)" : "var(--red)";
-            val.textContent = `${isIncome ? "+" : "-"}${fmtBRL(tx.amount)}`;
-
-            const delBtn = document.createElement("button");
-            delBtn.type = "button";
-            delBtn.className = "btn btn-ghost";
-            delBtn.style.padding = "6px 10px";
-            delBtn.textContent = "Excluir";
-            delBtn.addEventListener("click", async () => {
-              if (!currentUser || !zp?.bridge?.db) return;
-              try {
-                await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", tx.id));
-                financeMsg.textContent = "Lançamento excluído.";
-              } catch {
-                financeMsg.textContent = "Não foi possível excluir o lançamento.";
-              }
-            });
-
-            right.append(val, delBtn);
-            li.append(left, right);
-            txList.appendChild(li);
-          }
-        }
-
-        if (window.ZinPay) {
-          window.ZinPay.state = {
-            transactions,
-            budgets: currentBudget > 0 ? [{ monthly: currentBudget }] : []
-          };
-        }
-      }
-
-      function startListeners(user) {
-        stopListeners();
-        const db = zp?.bridge?.db;
-        if (!db || !user) return;
-
-        const q = query(
-          collection(db, "users", user.uid, "transactions"),
-          orderBy("createdAt", "desc"),
-          limit(100)
-        );
-        unsubTx = onSnapshot(q, (snap) => {
-          transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          renderFinance();
-        }, () => {
-          financeMsg.textContent = "Erro ao sincronizar lançamentos.";
-        });
-
-        const budgetRef = doc(db, "users", user.uid, "settings", "budget");
-        unsubBudget = onSnapshot(budgetRef, (snap) => {
-          currentBudget = snap.exists() ? Number(snap.data().monthly || 0) : 0;
-          if (currentBudget > 0 && !budgetInput.value) {
-            budgetInput.value = String(currentBudget);
-          }
-          renderFinance();
-        });
-      }
-
-      function renderAuth(user) {
-        currentUser = user;
-        if (user) {
-          authStatus.textContent = `Sessão ativa: ${user.email}`;
-          sessionEmail.textContent = user.email;
-          sessionBar.style.display = "flex";
-          authCard.style.display = "none";
-          financeCard.style.display = "block";
-          startListeners(user);
-        } else {
-          authStatus.textContent = "Entre ou crie uma conta para sincronizar seus dados.";
-          sessionBar.style.display = "none";
-          authCard.style.display = "block";
-          financeCard.style.display = "none";
-          stopListeners();
-          transactions = [];
-          currentBudget = 0;
-          renderFinance();
-        }
-      }
-
-      try {
-        const appMod = await import("./src/js/app.js");
-        if (typeof appMod.bootZinPay === "function") {
-          zp = await appMod.bootZinPay((user) => renderAuth(user));
-        } else {
-          const bridgeMod = await import("./src/js/firebase-bridge.js");
-          zp = { bridge: await bridgeMod.initFirebaseBridge((user) => renderAuth(user)) };
-        }
-      } catch (err) {
-        console.error(err);
-        authStatus.textContent = "Falha ao iniciar o sistema.";
-      }
-
-      const auth = zp?.bridge?.auth;
-      if (auth) {
-        renderAuth(auth.currentUser);
-        onAuthStateChanged(auth, (user) => renderAuth(user));
-      }
-
-      authForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        authMsg.textContent = "";
-        if (!auth) return;
-        try {
-          await signInWithEmailAndPassword(auth, emailInput.value.trim(), passInput.value);
-        } catch (err) {
-          authMsg.textContent = friendlyAuthError(err);
-        }
-      });
-
-      el("btn-register").addEventListener("click", async () => {
-        authMsg.textContent = "";
-        if (!auth) return;
-        const email = emailInput.value.trim();
-        const pass = passInput.value;
-        if (!email || pass.length < 6) {
-          authMsg.textContent = "Informe um e-mail válido e senha com pelo menos 6 caracteres.";
-          return;
-        }
-        try {
-          await createUserWithEmailAndPassword(auth, email, pass);
-          authMsg.textContent = "Conta criada com sucesso.";
-        } catch (err) {
-          authMsg.textContent = friendlyAuthError(err);
-        }
-      });
-
-      el("btn-reset").addEventListener("click", async () => {
-        authMsg.textContent = "";
-        if (!auth) return;
-        const email = emailInput.value.trim();
-        if (!email) {
-          authMsg.textContent = "Digite seu e-mail acima para enviar o link de recuperação.";
-          return;
-        }
-        try {
-          await sendPasswordResetEmail(auth, email);
-          authMsg.textContent = "E-mail de recuperação enviado. Confira sua caixa de entrada e spam.";
-        } catch {
-          authMsg.textContent = "Não foi possível enviar o e-mail de recuperação.";
-        }
-      });
-
-      el("btn-logout").addEventListener("click", async () => {
-        if (!auth) return;
-        await signOut(auth);
-      });
-
-      el("btn-export").addEventListener("click", () => {
-        if (typeof zp?.exportLGPD === "function") {
-          zp.exportLGPD();
-        } else {
-          financeMsg.textContent = "Exportação LGPD indisponível.";
-        }
-      });
-
-      budgetForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!currentUser || !zp?.bridge?.db) return;
-        const monthly = Math.max(0, Number(budgetInput.value) || 0);
-        try {
-          await setDoc(doc(zp.bridge.db, "users", currentUser.uid, "settings", "budget"), { monthly }, { merge: true });
-          financeMsg.textContent = "Orçamento salvo.";
-        } catch {
-          financeMsg.textContent = "Não foi possível salvar o orçamento.";
-        }
-      });
-
-      txForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!currentUser || !zp?.bridge?.db) return;
-        const amount = Number(txAmount.value);
-        const description = txDesc.value.trim();
-        if (!amount || amount <= 0 || !description) return;
-        try {
-          await addDoc(collection(zp.bridge.db, "users", currentUser.uid, "transactions"), {
-            type: txType.value,
-            category: txCategory.value,
-            amount,
-            description,
-            createdAt: new Date().toISOString()
-          });
-          txAmount.value = "";
-          txDesc.value = "";
-          financeMsg.textContent = "Lançamento salvo.";
-        } catch {
-          financeMsg.textContent = "Não foi possível salvar o lançamento.";
-        }
-      });
-
-      el("btn-undo").addEventListener("click", async () => {
-        if (!currentUser || !zp?.bridge?.db || !transactions.length) return;
-        try {
-          await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", transactions[0].id));
-          financeMsg.textContent = "Último lançamento desfeito.";
-        } catch {
-          financeMsg.textContent = "Não foi possível desfazer o lançamento.";
-        }
-      });
-
-      filterType.addEventListener("change", renderFinance);
-    </script>
-  </body>
-</html>
+      const adminBox = el("admin-box");
+      const adminActivateForm = el("admin-activate-form");
+      const adminTargetUid = el("admin-
