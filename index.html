@@ -43,6 +43,7 @@
         display: flex;
         align-items: baseline;
         gap: 10px;
+        flex-wrap: wrap;
       }
       .badge {
         font-size: 0.75rem;
@@ -313,7 +314,7 @@
 
       const PLAN_CONFIG = {
         basic: { label: "Básico", price: "R$ 19,99" },
-        medium: { label: "Médio", price: "R$ 29,99" }
+        medium: { label: "Médio", price: "R$ 39,99" }
       };
 
       const el = (id) => document.getElementById(id);
@@ -341,4 +342,113 @@
 
       const adminBox = el("admin-box");
       const adminActivateForm = el("admin-activate-form");
-      const adminTargetUid = el("admin-
+      const adminTargetUid = el("admin-target-uid");
+      const adminPlanTier = el("admin-plan-tier");
+      const adminPlanDays = el("admin-plan-days");
+      const adminMsg = el("admin-msg");
+
+      const sumIncome = el("sum-income");
+      const sumExpense = el("sum-expense");
+      const sumBalance = el("sum-balance");
+      const budgetForm = el("budget-form");
+      const budgetInput = el("budget-input");
+      const budgetStatus = el("budget-status");
+      const budgetAlert = el("budget-alert");
+
+      const txForm = el("tx-form");
+      const txType = el("tx-type");
+      const txCategory = el("tx-category");
+      const txAmount = el("tx-amount");
+      const txDesc = el("tx-desc");
+      const filterType = el("filter-type");
+      const txList = el("tx-list");
+      const financeMsg = el("finance-msg");
+
+      let zp = null;
+      let currentUser = null;
+      let currentBudget = 0;
+      let transactions = [];
+      let unsubTx = null;
+      let unsubBudget = null;
+      let unsubSub = null;
+      let activePlan = "free";
+      let isPaidActive = false;
+
+      const fmtBRL = (n) =>
+        Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+      function friendlyAuthError(err) {
+        const code = err?.code || "";
+        if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+          return "E-mail ou senha inválidos.";
+        }
+        if (code === "auth/email-already-in-use") return "Este e-mail já possui conta.";
+        if (code === "auth/weak-password") return "A senha deve ter pelo menos 6 caracteres.";
+        if (code === "auth/too-many-requests") return "Muitas tentativas. Aguarde alguns minutos.";
+        return "Não foi possível concluir a autenticação.";
+      }
+
+      function stopListeners() {
+        if (unsubTx) { unsubTx(); unsubTx = null; }
+        if (unsubBudget) { unsubBudget(); unsubBudget = null; }
+        if (unsubSub) { unsubSub(); unsubSub = null; }
+      }
+
+      function refreshWhatsAppLink(user) {
+        if (!user || !planChoice) return;
+        const cfg = PLAN_CONFIG[planChoice.value] || PLAN_CONFIG.basic;
+        const text = encodeURIComponent(
+          `Olá! Fiz o Pix do ZinPay ${cfg.label} (${cfg.price}). Segue o comprovante.\nE-mail: ${user.email || "-"}\nUID: ${user.uid}`
+        );
+        btnWhatsappProof.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${text}`;
+      }
+
+      function updateBillingUI(user) {
+        if (!user) {
+          planBadge.style.display = "none";
+          billingCard.style.display = "none";
+          adminBox.style.display = "none";
+          activePlan = "free";
+          isPaidActive = false;
+          return;
+        }
+
+        planBadge.style.display = "inline-block";
+        billingCard.style.display = "block";
+        pixSummary.textContent = PIX_KEY;
+        clientUidDisplay.value = user.uid;
+        refreshWhatsAppLink(user);
+        adminBox.style.display = user.uid === ADMIN_UID ? "block" : "none";
+      }
+
+      function renderFinance() {
+        let income = 0;
+        let expense = 0;
+
+        for (const tx of transactions) {
+          const val = Number(tx.amount) || 0;
+          if (tx.type === "income") income += val;
+          else expense += val;
+        }
+
+        sumIncome.textContent = fmtBRL(income);
+        sumExpense.textContent = fmtBRL(expense);
+        sumBalance.textContent = fmtBRL(income - expense);
+
+        budgetAlert.className = "alert";
+        budgetAlert.textContent = "";
+
+        if (currentBudget > 0) {
+          const pct = (expense / currentBudget) * 100;
+          const remaining = currentBudget - expense;
+          budgetStatus.textContent =
+            `Orçamento: ${fmtBRL(currentBudget)} • Gasto: ${fmtBRL(expense)} (${pct.toFixed(0)}%) • Restante: ${fmtBRL(remaining)}`;
+          if (pct >= 100) {
+            budgetAlert.className = "alert alert-over";
+            budgetAlert.textContent = "Atenção: você ultrapassou o orçamento mensal definido.";
+          } else if (pct >= 80) {
+            budgetAlert.className = "alert alert-warn";
+            budgetAlert.textContent = "Aviso: você já utilizou 80% ou mais do orçamento mensal.";
+          }
+        } else {
+          budgetStatus.textContent = "Orçamento: não definido";
