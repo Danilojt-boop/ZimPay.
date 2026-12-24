@@ -197,6 +197,7 @@
             </a>
           </div>
           <p id="billing-msg" class="tx-meta" style="margin: 0;"></p>
+          <div id="limit-alert" class="alert"></div>
         </div>
 
         <div id="admin-box" style="display: none; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border);">
@@ -339,6 +340,7 @@
       const btnCopyUid = el("btn-copy-uid");
       const btnWhatsappProof = el("btn-whatsapp-proof");
       const billingMsg = el("billing-msg");
+      const limitAlert = el("limit-alert");
 
       const adminBox = el("admin-box");
       const adminActivateForm = el("admin-activate-form");
@@ -377,6 +379,11 @@
       const fmtBRL = (n) =>
         Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+      function clearLimitAlert() {
+        limitAlert.className = "alert";
+        limitAlert.textContent = "";
+      }
+
       function friendlyAuthError(err) {
         const code = err?.code || "";
         if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
@@ -410,6 +417,7 @@
           adminBox.style.display = "none";
           activePlan = "free";
           isPaidActive = false;
+          clearLimitAlert();
           return;
         }
 
@@ -554,6 +562,7 @@
                 ? `Ativo até ${new Date(data.expiresAt).toLocaleDateString("pt-BR")}`
                 : "Ativo (Pix manual)";
               pixBox.style.display = "none";
+              clearLimitAlert();
             } else {
               planBadge.textContent = "Plano Free";
               planStatusText.textContent = `Plano Free (até ${FREE_TX_LIMIT} lançamentos) — escolha Básico ou Médio e envie o Pix.`;
@@ -743,7 +752,10 @@
         e.preventDefault();
         if (!currentUser || !zp?.bridge?.db) return;
         if (!isPaidActive && transactions.length >= FREE_TX_LIMIT) {
-          financeMsg.textContent = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico ou Médio via Pix.`;
+          const msg = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico ou Médio via Pix.`;
+          financeMsg.textContent = msg;
+          limitAlert.className = "alert alert-over";
+          limitAlert.textContent = msg;
           billingCard.scrollIntoView({ behavior: "smooth" });
           return;
         }
@@ -760,6 +772,7 @@
           });
           txAmount.value = "";
           txDesc.value = "";
+          clearLimitAlert();
           financeMsg.textContent = "Lançamento salvo.";
         } catch {
           financeMsg.textContent = "Não foi possível salvar o lançamento.";
