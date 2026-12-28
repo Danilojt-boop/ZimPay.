@@ -347,7 +347,7 @@
             <div class="flex items-center justify-between border-b border-slate-800 bg-slate-950/60 px-5 py-3">
               <div>
                 <div class="text-sm font-bold text-white">ZinPay Chat Inteligente</div>
-                <div class="text-[11px] text-emerald-400">Online • Registre gastos e receitas escrevendo naturalmente</div>
+                <div class="text-[11px] text-emerald-400">Online • Sincronizado no Firestore</div>
               </div>
             </div>
             <div id="chatMessages" class="flex-1 space-y-3 overflow-y-auto p-4"></div>
@@ -510,8 +510,8 @@
         <div class="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-base font-bold text-white">Backup Local (JSON)</h2>
-              <p class="text-xs text-slate-400">Salve ou restaure metas, parcelas e contas fixas deste dispositivo.</p>
+              <h2 class="text-base font-bold text-white">Backup &amp; Restauração (JSON)</h2>
+              <p class="text-xs text-slate-400">Exporte seus dados ou importe um backup para sincronizar no Firestore.</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="exportJsonBtn" type="button" class="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200">⬇️ Exportar JSON</button>
@@ -637,6 +637,7 @@
       addDoc,
       deleteDoc,
       setDoc,
+      getDocs,
       onSnapshot,
       query,
       orderBy,
@@ -740,6 +741,10 @@
     let unsubBudget = null;
     let unsubSub = null;
     let unsubAdminClients = null;
+    let unsubGoals = null;
+    let unsubInstallments = null;
+    let unsubRecurring = null;
+    let unsubChat = null;
 
     let extras = createEmptyExtras();
 
@@ -756,22 +761,6 @@
           }
         ]
       };
-    }
-
-    function loadExtras(uid) {
-      try {
-        const raw = localStorage.getItem(LOCAL_EXTRA_PREFIX + uid);
-        extras = raw ? Object.assign(createEmptyExtras(), JSON.parse(raw)) : createEmptyExtras();
-      } catch {
-        extras = createEmptyExtras();
-      }
-    }
-
-    function saveExtras() {
-      if (!currentUser) return;
-      try {
-        localStorage.setItem(LOCAL_EXTRA_PREFIX + currentUser.uid, JSON.stringify(extras));
-      } catch {}
     }
 
     const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -898,11 +887,110 @@
       btnWhatsappProof.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${text}`;
     }
 
+    function stopExtraListeners() {
+      [unsubGoals, unsubInstallments, unsubRecurring, unsubChat].forEach((fn) => {
+        if (fn) fn();
+      });
+      unsubGoals = unsubInstallments = unsubRecurring = unsubChat = null;
+    }
+
     function stopListeners() {
       if (unsubTx) { unsubTx(); unsubTx = null; }
       if (unsubBudget) { unsubBudget(); unsubBudget = null; }
       if (unsubSub) { unsubSub(); unsubSub = null; }
       if (unsubAdminClients) { unsubAdminClients(); unsubAdminClients = null; }
+      stopExtraListeners();
+    }
+
+    async function migrateLocalExtrasOnce(db, uidStr) {
+      const key = LOCAL_EXTRA_PREFIX + uidStr;
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+
+      let localData;
+      try {
+        localData = JSON.parse(raw);
+      } catch {
+        return;
+      }
+
+      const existingGoals = await getDocs(collection(db, "users", uidStr, "goals"));
+      const existingPlans = await getDocs(collection(db, "users", uidStr, "installments"));
+      const existingBills = await getDocs(collection(db, "users", uidStr, "recurring_bills"));
+
+      if (existingGoals.empty) {
+        for (const g of localData.goals || []) {
+          const id = String(g.id || uid());
+          await setDoc(doc(db, "users", uidStr, "goals", id), {
+            name: g.name || "Meta",
+            target: Number(g.target || 0),
+            current: Number(g.current || 0),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        }
+      }
+
+      if (existingPlans.empty) {
+        for (const p of localData.installments || []) {
+          const id = String(p.id || uid());
+          await setDoc(doc(db, "users", uidStr, "installments", id), {
+            desc: p.desc || "Parcelamento",
+            total: Number(p.total || 0),
+            count: Number(p.count || 1),
+            category: p.category || "Outros",
+            schedule: Array.isArray(p.schedule) ? p.schedule : [],
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        }
+      }
+
+      if (existingBills.empty) {
+        for (const r of localData.recurringBills || []) {
+          const id = String(r.id || uid());
+          await setDoc(doc(db, "users", uidStr, "recurring_bills", id), {
+            desc: r.desc || "Conta fixa",
+            amount: Number(r.amount || 0),
+            category: r.category || "Outros",
+            day: Number(r.day || 10),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        }
+      }
+
+      localStorage.removeItem(key);
+    }
+
+    function startExtraListeners(user) {
+      stopExtraListeners();
+      const db = zp?.bridge?.db;
+      if (!db || !user) return;
+
+      migrateLocalExtrasOnce(db, user.uid).catch(() => {});
+
+      unsubGoals = onSnapshot(collection(db, "users", user.uid, "goals"), (snap) => {
+        extras.goals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderGoals();
+      });
+
+      unsubInstallments = onSnapshot(collection(db, "users", user.uid, "installments"), (snap) => {
+        extras.installments = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderInstallments();
+      });
+
+      unsubRecurring = onSnapshot(collection(db, "users", user.uid, "recurring_bills"), (snap) => {
+        extras.recurringBills = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderRecurring();
+      });
+
+      unsubChat = onSnapshot(
+        query(collection(db, "users", user.uid, "chat_messages"), orderBy("createdAt", "asc"), limit(60)),
+        (snap) => {
+          if (!snap.empty) {
+            extras.chat = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            renderChat();
+          }
+        }
+      );
     }
 
     function isMediumActive() {
@@ -1093,15 +1181,19 @@
       `).join("") || `<div class="text-slate-500">Sem lançamentos ainda.</div>`;
     }
 
-    function addChatMsg(sender, text) {
-      extras.chat.push({
-        sender,
-        text,
-        time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-      });
+    async function addChatMsg(sender, text) {
+      const time = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      const msg = { sender, text, time, createdAt: new Date().toISOString() };
+      extras.chat.push(msg);
       if (extras.chat.length > 60) extras.chat = extras.chat.slice(-60);
-      saveExtras();
       renderChat();
+
+      const db = zp?.bridge?.db;
+      if (currentUser && db) {
+        try {
+          await addDoc(collection(db, "users", currentUser.uid, "chat_messages"), msg);
+        } catch {}
+      }
     }
 
     async function saveTransaction(type, category, amount, description) {
@@ -1153,20 +1245,20 @@
     async function processChat(raw) {
       const text = String(raw || "").trim();
       if (!text) return;
-      addChatMsg("user", text);
+      await addChatMsg("user", text);
       const low = text.toLowerCase();
 
       if (/desfazer/.test(low)) {
         if (!transactions.length) {
-          addChatMsg("bot", "Não há lançamentos para desfazer.");
+          await addChatMsg("bot", "Não há lançamentos para desfazer.");
           return;
         }
         const first = transactions[0];
         try {
           await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", first.id));
-          addChatMsg("bot", `🗑️ Desfeito: **${first.description}** (${fmtBRLRaw(first.amount)}).`);
+          await addChatMsg("bot", `🗑️ Desfeito: **${first.description}** (${fmtBRLRaw(first.amount)}).`);
         } catch {
-          addChatMsg("bot", "Não foi possível desfazer o último lançamento.");
+          await addChatMsg("bot", "Não foi possível desfazer o último lançamento.");
         }
         return;
       }
@@ -1174,7 +1266,7 @@
       if (/^(saldo|resumo)\b/.test(low)) {
         const inc = transactions.filter((t) => t.type === "income").reduce((s, t) => s + Number(t.amount || 0), 0);
         const exp = transactions.filter((t) => t.type === "expense").reduce((s, t) => s + Number(t.amount || 0), 0);
-        addChatMsg("bot", `📊 Saldo: **${fmtBRLRaw(inc - exp)}** | Entradas: **${fmtBRLRaw(inc)}** | Saídas: **${fmtBRLRaw(exp)}**.`);
+        await addChatMsg("bot", `📊 Saldo: **${fmtBRLRaw(inc - exp)}** | Entradas: **${fmtBRLRaw(inc)}** | Saídas: **${fmtBRLRaw(exp)}**.`);
         return;
       }
 
@@ -1185,12 +1277,12 @@
         const cat = guessCategory(text, type);
         const ok = await saveTransaction(type, cat, amount, text.slice(0, 80));
         if (ok) {
-          addChatMsg("bot", `${isInc ? "✅ Entrada" : "💸 Saída"} registrada: **${fmtBRLRaw(amount)}** (${cat}).`);
+          await addChatMsg("bot", `${isInc ? "✅ Entrada" : "💸 Saída"} registrada: **${fmtBRLRaw(amount)}** (${cat}).`);
         }
         return;
       }
 
-      addChatMsg("bot", "Não entendi o valor. Tente *\"Gastei 50 no mercado\"* ou *\"saldo\"*.");
+      await addChatMsg("bot", "Não entendi o valor. Tente *\"Gastei 50 no mercado\"* ou *\"saldo\"*.");
     }
 
     function renderInstallments() {
@@ -1247,24 +1339,37 @@
       `).join("");
 
       el("installmentsList").querySelectorAll("[data-del-plan]").forEach((b) => {
-        b.addEventListener("click", () => {
-          extras.installments = extras.installments.filter((p) => p.id !== b.dataset.delPlan);
-          saveExtras();
-          renderInstallments();
+        b.addEventListener("click", async () => {
+          const db = zp?.bridge?.db;
+          if (!currentUser || !db) return;
+          try {
+            await deleteDoc(doc(db, "users", currentUser.uid, "installments", b.dataset.delPlan));
+            showToast("Parcelamento removido.");
+          } catch {
+            showToast("Erro ao remover parcelamento.", "error");
+          }
         });
       });
 
       el("installmentsList").querySelectorAll("[data-pay-plan]").forEach((b) => {
         b.addEventListener("click", async () => {
+          const db = zp?.bridge?.db;
+          if (!currentUser || !db) return;
           const plan = extras.installments.find((p) => p.id === b.dataset.payPlan);
           const item = plan?.schedule?.find((i) => i.id === b.dataset.payItem);
           if (!item || item.paid) return;
           const ok = await saveTransaction("expense", plan.category || "Outros", Number(item.amount), `${plan.desc} (${item.number}/${plan.count})`);
           if (!ok) return;
-          item.paid = true;
-          saveExtras();
-          renderInstallments();
-          showToast("Parcela paga e lançada no extrato!");
+          const nextSchedule = (plan.schedule || []).map((it) => it.id === item.id ? { ...it, paid: true } : it);
+          try {
+            await setDoc(doc(db, "users", currentUser.uid, "installments", plan.id), {
+              schedule: nextSchedule,
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+            showToast("Parcela paga e lançada no extrato!");
+          } catch {
+            showToast("Erro ao atualizar parcela no Firestore.", "error");
+          }
         });
       });
     }
@@ -1288,10 +1393,15 @@
       `).join("") || `<div class="text-xs text-slate-500">Nenhuma conta fixa cadastrada.</div>`;
 
       el("recurringList").querySelectorAll("[data-del-rec]").forEach((b) => {
-        b.addEventListener("click", () => {
-          extras.recurringBills = extras.recurringBills.filter((r) => r.id !== b.dataset.delRec);
-          saveExtras();
-          renderRecurring();
+        b.addEventListener("click", async () => {
+          const db = zp?.bridge?.db;
+          if (!currentUser || !db) return;
+          try {
+            await deleteDoc(doc(db, "users", currentUser.uid, "recurring_bills", b.dataset.delRec));
+            showToast("Conta fixa excluída.");
+          } catch {
+            showToast("Erro ao excluir conta fixa.", "error");
+          }
         });
       });
     }
@@ -1334,13 +1444,22 @@
             title: `Aportar em ${g.name}`,
             message: "Informe o valor a adicionar (R$):",
             bodyHTML: `<input id="goalDepVal" type="number" step="0.01" min="0.01" placeholder="100.00" class="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white" />`,
-            onConfirm: () => {
+            onConfirm: async () => {
+              const db = zp?.bridge?.db;
+              if (!currentUser || !db) return false;
               const v = parseFloat(el("goalDepVal")?.value);
               if (!(v > 0)) return false;
-              g.current = Number(g.current || 0) + v;
-              saveExtras();
-              renderGoals();
-              showToast("Aporte registrado!");
+              const nextVal = Number(g.current || 0) + v;
+              try {
+                await setDoc(doc(db, "users", currentUser.uid, "goals", g.id), {
+                  current: nextVal,
+                  updatedAt: serverTimestamp()
+                }, { merge: true });
+                showToast("Aporte registrado no Firestore!");
+              } catch {
+                showToast("Erro ao registrar aporte.", "error");
+                return false;
+              }
             }
           });
         });
@@ -1456,6 +1575,8 @@
           adminMsg.textContent = "Libere a coleção admin_subscriptions nas regras do Firestore para ver a lista.";
         });
       }
+
+      startExtraListeners(user);
     }
 
     function renderAuth(user) {
@@ -1468,7 +1589,7 @@
         const isAdmin = user.uid === ADMIN_UID;
         tabAdminBtn.classList.toggle("hidden", !isAdmin);
         mobAdminBtn.classList.toggle("hidden", !isAdmin);
-        loadExtras(user.uid);
+        extras = createEmptyExtras();
         switchScreen("app");
         startListeners(user);
       } else {
@@ -1476,6 +1597,7 @@
         transactions = [];
         currentBudget = 0;
         adminClients = [];
+        extras = createEmptyExtras();
         isPaidActive = false;
         activePlan = "free";
         clearLimitAlert();
@@ -1702,8 +1824,10 @@
     document.querySelectorAll(".quick-chip").forEach((c) => c.addEventListener("click", () => processChat(c.dataset.quick)));
 
     el("instFirstDateInput").value = todayISO();
-    el("installmentForm").addEventListener("submit", (e) => {
+    el("installmentForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const db = zp?.bridge?.db;
+      if (!currentUser || !db) return;
       const desc = el("instDescInput").value.trim();
       const total = parseFloat(el("instTotalInput").value);
       const count = parseInt(el("instCountInput").value, 10);
@@ -1717,26 +1841,47 @@
         const d = new Date(base.getFullYear(), base.getMonth() + i, base.getDate());
         schedule.push({ id: "it_" + uid() + "_" + i, number: i + 1, dueDate: d.toISOString().split("T")[0], amount: part, paid: false });
       }
-      extras.installments.unshift({ id: "pl_" + uid(), desc, total, count, category, schedule });
-      saveExtras();
-      el("installmentForm").reset();
-      el("instFirstDateInput").value = todayISO();
-      renderInstallments();
-      showToast("Parcelamento criado!");
+      const planId = "pl_" + uid();
+      try {
+        await setDoc(doc(db, "users", currentUser.uid, "installments", planId), {
+          desc,
+          total,
+          count,
+          category,
+          schedule,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        el("installmentForm").reset();
+        el("instFirstDateInput").value = todayISO();
+        showToast("Parcelamento criado no Firestore!");
+      } catch {
+        showToast("Erro ao criar parcelamento.", "error");
+      }
     });
 
-    el("recurringForm").addEventListener("submit", (e) => {
+    el("recurringForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const db = zp?.bridge?.db;
+      if (!currentUser || !db) return;
       const desc = el("recDescInput").value.trim();
       const amount = parseFloat(el("recAmountInput").value);
       const category = el("recCategoryInput").value || "Moradia";
       const day = Math.min(31, Math.max(1, parseInt(el("recDayInput").value, 10) || 10));
       if (!desc || !(amount > 0)) return;
-      extras.recurringBills.push({ id: "rec_" + uid(), desc, amount, category, day });
-      saveExtras();
-      el("recurringForm").reset();
-      renderRecurring();
-      showToast("Conta fixa adicionada!");
+      const recId = "rec_" + uid();
+      try {
+        await setDoc(doc(db, "users", currentUser.uid, "recurring_bills", recId), {
+          desc,
+          amount,
+          category,
+          day,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        el("recurringForm").reset();
+        showToast("Conta fixa adicionada no Firestore!");
+      } catch {
+        showToast("Erro ao adicionar conta fixa.", "error");
+      }
     });
 
     el("generateRecurringBtn").addEventListener("click", async () => {
@@ -1750,8 +1895,10 @@
       if (count) showToast(`${count} conta(s) fixa(s) lançada(s)!`);
     });
 
-    el("goalForm").addEventListener("submit", (e) => {
+    el("goalForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const db = zp?.bridge?.db;
+      if (!currentUser || !db) return;
       const unlimited = isMediumActive() || currentUser?.uid === ADMIN_UID;
       if (!unlimited && extras.goals.length >= 2) {
         showToast("Limite de 2 metas atingido. Assine o Plano Médio (R$ 39,99).", "error");
@@ -1762,15 +1909,23 @@
       const target = parseFloat(el("goalTargetInput").value);
       const current = Math.max(0, parseFloat(el("goalInitialInput").value) || 0);
       if (!name || !(target > 0)) return;
-      extras.goals.push({ id: "g_" + uid(), name, target, current });
-      saveExtras();
-      el("goalForm").reset();
-      renderGoals();
-      showToast("Meta criada!");
+      const goalId = "g_" + uid();
+      try {
+        await setDoc(doc(db, "users", currentUser.uid, "goals", goalId), {
+          name,
+          target,
+          current,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        el("goalForm").reset();
+        showToast("Meta criada no Firestore!");
+      } catch {
+        showToast("Erro ao criar meta.", "error");
+      }
     });
 
     el("exportJsonBtn").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(extras, null, 2)], { type: "application/json" });
+      const blob = new Blob([JSON.stringify({ transactions, budget: currentBudget, extras }, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `zinpay_backup_${todayISO()}.json`;
@@ -1782,15 +1937,45 @@
       const f = e.target.files[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = (ev) => {
+      r.onload = async (ev) => {
+        const db = zp?.bridge?.db;
+        if (!currentUser || !db) {
+          showToast("Faça login para restaurar no Firestore.", "error");
+          return;
+        }
         try {
-          const parsed = JSON.parse(ev.target.result);
-          extras = Object.assign(createEmptyExtras(), parsed);
-          saveExtras();
-          renderAll();
-          showToast("Backup restaurado!");
+          const raw = JSON.parse(ev.target.result);
+          const src = raw.extras ? raw.extras : raw;
+          for (const g of src.goals || []) {
+            await setDoc(doc(db, "users", currentUser.uid, "goals", String(g.id || "g_" + uid())), {
+              name: g.name || "Meta",
+              target: Number(g.target || 0),
+              current: Number(g.current || 0),
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          }
+          for (const p of src.installments || []) {
+            await setDoc(doc(db, "users", currentUser.uid, "installments", String(p.id || "pl_" + uid())), {
+              desc: p.desc || "Parcelamento",
+              total: Number(p.total || 0),
+              count: Number(p.count || 1),
+              category: p.category || "Outros",
+              schedule: Array.isArray(p.schedule) ? p.schedule : [],
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          }
+          for (const rBill of src.recurringBills || []) {
+            await setDoc(doc(db, "users", currentUser.uid, "recurring_bills", String(rBill.id || "rec_" + uid())), {
+              desc: rBill.desc || "Conta fixa",
+              amount: Number(rBill.amount || 0),
+              category: rBill.category || "Outros",
+              day: Number(rBill.day || 10),
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          }
+          showToast("Backup restaurado no Firestore!");
         } catch {
-          showToast("JSON inválido.", "error");
+          showToast("JSON inválido ou falha ao restaurar.", "error");
         }
       };
       r.readAsText(f);
@@ -1810,7 +1995,7 @@
         openModal({
           title: "Política de Privacidade (LGPD) — ZinPay",
           message: "Seus dados ficam isolados na sua conta",
-          bodyHTML: `<div class="space-y-2 text-xs text-slate-300"><p><strong>Armazenamento:</strong> lançamentos e orçamento ficam salvos no Firestore vinculados ao seu UID.</p><p><strong>Portabilidade:</strong> você pode exportar seus dados em JSON ou CSV a qualquer momento.</p></div>`,
+          bodyHTML: `<div class="space-y-2 text-xs text-slate-300"><p><strong>Armazenamento:</strong> lançamentos, metas, parcelas, contas fixas, chat e orçamento ficam salvos no Firestore vinculados ao seu UID.</p><p><strong>Portabilidade:</strong> você pode exportar seus dados em JSON ou CSV a qualquer momento.</p></div>`,
           confirmText: "Fechar",
           showCancel: false
         });
