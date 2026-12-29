@@ -666,6 +666,10 @@
       limit,
       serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import {
+      getFunctions,
+      httpsCallable
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
     const ADMIN_UID = "ZBSh38PPcUVARfPlTW8E6ww7dxC2";
     const PIX_KEY = "macedodanilo043@gmail.com";
@@ -809,7 +813,18 @@
     const currentMonthISO = () => new Date().toISOString().slice(0, 7);
     const fmtBRLRaw = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     const fmtBRL = (n) => privacyMode ? "R$ •••••" : fmtBRLRaw(n);
-    const fmtDateBR = (iso) => (iso && iso.includes("-")) ? iso.split("T")[0].split("-").reverse().join("/") : (iso || "—");
+    const toIsoDateStr = (val) => {
+      if (!val) return "";
+      if (typeof val === "string") return val;
+      if (typeof val?.toDate === "function") return val.toDate().toISOString();
+      if (val instanceof Date) return val.toISOString();
+      if (typeof val?.seconds === "number") return new Date(val.seconds * 1000).toISOString();
+      return "";
+    };
+    const fmtDateBR = (isoRaw) => {
+      const iso = toIsoDateStr(isoRaw);
+      return (iso && iso.includes("-")) ? iso.split("T")[0].split("-").reverse().join("/") : (iso || "—");
+    };
     const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
 
     function showToast(msg, type = "success") {
@@ -1110,10 +1125,10 @@
           months.push(new Date(now.getFullYear(), now.getMonth() - i, 1).toISOString().slice(0, 7));
         }
         const incData = months.map((m) =>
-          transactions.filter((t) => t.type === "income" && String(t.createdAt || "").startsWith(m)).reduce((s, t) => s + Number(t.amount || 0), 0)
+          transactions.filter((t) => t.type === "income" && toIsoDateStr(t.createdAt).startsWith(m)).reduce((s, t) => s + Number(t.amount || 0), 0)
         );
         const expData = months.map((m) =>
-          transactions.filter((t) => t.type === "expense" && String(t.createdAt || "").startsWith(m)).reduce((s, t) => s + Number(t.amount || 0), 0)
+          transactions.filter((t) => t.type === "expense" && toIsoDateStr(t.createdAt).startsWith(m)).reduce((s, t) => s + Number(t.amount || 0), 0)
         );
 
         if (barChartInstance) barChartInstance.destroy();
@@ -1241,7 +1256,7 @@
     }
 
     async function saveTransaction(type, category, amount, description) {
-      if (!currentUser || !zp?.bridge?.db) return false;
+      if (!currentUser || !zp?.bridge?.app) return false;
       if (!isPaidActive && transactions.length >= FREE_TX_LIMIT) {
         const msg = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico (R$ 19,99) ou Médio (R$ 39,99) via Pix.`;
         financeMsg.textContent = msg;
@@ -1251,17 +1266,22 @@
         return false;
       }
       try {
-        await addDoc(collection(zp.bridge.db, "users", currentUser.uid, "transactions"), {
-          type,
-          category,
-          amount,
-          description,
-          createdAt: new Date().toISOString()
-        });
+        const functions = getFunctions(zp.bridge.app);
+        const createTx = httpsCallable(functions, "createTransaction");
+        await createTx({ type, category, amount, description });
         clearLimitAlert();
         financeMsg.textContent = "Lançamento salvo.";
         return true;
-      } catch {
+      } catch (err) {
+        const code = String(err?.code || "");
+        if (code.includes("resource-exhausted")) {
+          const msg = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico (R$ 19,99) ou Médio (R$ 39,99) via Pix.`;
+          financeMsg.textContent = msg;
+          showLimitAlert(msg);
+          showToast(msg, "error");
+          switchAppTab("plans");
+          return false;
+        }
         showToast("Erro ao salvar lançamento.", "error");
         return false;
       }
