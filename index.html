@@ -1427,7 +1427,10 @@
           <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
             <div class="flex justify-between items-center gap-2">
               <strong class="text-sm text-white">${esc(g.name)}</strong>
-              <button type="button" data-dep-goal="${g.id}" class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">+ Aportar</button>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-dep-goal="${g.id}" class="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">+ Aportar</button>
+                <button type="button" data-del-goal="${g.id}" class="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-300 hover:bg-red-500/25">Excluir</button>
+              </div>
             </div>
             <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
               <div class="h-full bg-gradient-to-r from-blue-500 to-emerald-500" style="width:${pct}%"></div>
@@ -1462,6 +1465,29 @@
                 showToast("Aporte registrado no Firestore!");
               } catch {
                 showToast("Erro ao registrar aporte.", "error");
+                return false;
+              }
+            }
+          });
+        });
+      });
+
+      el("goalsList").querySelectorAll("[data-del-goal]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const g = extras.goals.find((i) => i.id === b.dataset.delGoal);
+          if (!g) return;
+          openModal({
+            title: "Excluir meta",
+            message: `Tem certeza que deseja excluir a meta "${g.name}"?`,
+            confirmText: "Excluir",
+            onConfirm: async () => {
+              const db = zp?.bridge?.db;
+              if (!currentUser || !db) return false;
+              try {
+                await deleteDoc(doc(db, "users", currentUser.uid, "goals", g.id));
+                showToast("Meta excluída!");
+              } catch {
+                showToast("Erro ao excluir meta.", "error");
                 return false;
               }
             }
