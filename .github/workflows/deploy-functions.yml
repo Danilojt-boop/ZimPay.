@@ -18,7 +18,7 @@ jobs:
       - name: Instalar Node 20
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Instalar dependências da functions
         run: npm --prefix functions install --no-audit --no-fund
