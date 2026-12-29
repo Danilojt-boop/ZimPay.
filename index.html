@@ -31,6 +31,12 @@
     } catch (e) {}
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script type="module">
+    import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs";
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs";
+    window.pdfjsLib = pdfjsLib;
+  </script>
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #0b1120; color: #f1f5f9; overflow-x: hidden; margin: 0; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -351,10 +357,20 @@
             <div class="flex items-center justify-between border-b border-slate-800 bg-slate-950/60 px-5 py-3">
               <div>
                 <div class="text-sm font-bold text-white">ZinPay Chat Inteligente</div>
-                <div class="text-[11px] text-emerald-400">Online • Sincronizado no Firestore</div>
+                <div class="text-[11px] text-emerald-400">Online • Sincronizado no Firestore • Pix &amp; Extratos</div>
               </div>
             </div>
             <div id="chatMessages" class="flex-1 space-y-3 overflow-y-auto p-4"></div>
+            <div id="chatImportPreview" class="hidden border-t border-emerald-500/30 bg-slate-950/90 px-4 py-3 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span id="chatImportTitle" class="text-xs font-bold text-emerald-300">Itens detectados</span>
+                <div class="flex gap-2">
+                  <button id="chatImportCancelBtn" type="button" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700">Cancelar</button>
+                  <button id="chatImportConfirmBtn" type="button" class="rounded-lg bg-gradient-to-r from-emerald-500 to-blue-600 px-3 py-1 text-[11px] font-bold text-white">Confirmar lançamentos</button>
+                </div>
+              </div>
+              <div id="chatImportRows" class="max-h-44 space-y-1.5 overflow-y-auto pr-1"></div>
+            </div>
             <div class="flex gap-2 overflow-x-auto border-t border-slate-800 bg-slate-950/50 px-4 py-2">
               <button type="button" data-quick="Gastei 50 no mercado" class="quick-chip whitespace-nowrap rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] font-semibold text-slate-200">💸 Gastei 50 no mercado</button>
               <button type="button" data-quick="Recebi 2000 de salário" class="quick-chip whitespace-nowrap rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] font-semibold text-slate-200">💰 Recebi 2000</button>
@@ -362,6 +378,8 @@
               <button type="button" data-quick="desfazer" class="quick-chip whitespace-nowrap rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] font-semibold text-slate-200">↩️ Desfazer</button>
             </div>
             <form id="chatForm" class="flex items-center gap-2 border-t border-slate-800 bg-slate-950 p-3">
+              <input id="chatFileInput" type="file" accept="image/*,.csv,.ofx,.txt,.pdf" class="hidden" />
+              <button id="chatAttachBtn" type="button" title="Anexar comprovante Pix ou extrato (PNG/JPG/CSV/OFX/PDF)" class="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm font-bold text-emerald-300 hover:bg-slate-700">📎</button>
               <input id="chatInput" type="text" autocomplete="off" placeholder="Ex: Gastei 50 no mercado, saldo, desfazer..." class="flex-1 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500" />
               <button type="submit" class="rounded-xl bg-gradient-to-r from-emerald-500 to-blue-600 px-5 py-2.5 text-sm font-bold text-white">Enviar</button>
             </form>
@@ -740,6 +758,7 @@
     let doughnutChartInstance = null;
     let toastTimer = null;
     let modalOnConfirm = null;
+    let pendingImportedItems = [];
 
     let unsubTx = null;
     let unsubBudget = null;
@@ -760,7 +779,7 @@
         chat: [
           {
             sender: "bot",
-            text: "Olá! Eu sou o **ZinPay**. Digite algo como *\"Gastei 50 no mercado\"*, *\"Recebi 2000\"*, *\"saldo\"* ou *\"desfazer\"*.",
+            text: "Olá! Eu sou o **ZinPay**. Digite algo como *\"Gastei 50 no mercado\"*, *\"Recebi 2000\"*, *\"saldo\"*, *\"desfazer\"* ou clique em 📎 para ler **comprovante de Pix** e **extratos** (CSV, OFX, TXT, PDF ou imagem).",
             time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
           }
         ]
@@ -1238,12 +1257,221 @@
     function guessCategory(text, type) {
       if (type === "income") return "Salário / Renda";
       const t = String(text || "").toLowerCase();
-      if (/mercado|almo[cç]o|jantar|lanche|ifood|caf[eé]/.test(t)) return "Alimentação";
-      if (/aluguel|luz|energia|[aá]gua|internet|casa/.test(t)) return "Moradia";
-      if (/uber|99|gasolina|[oô]nibus|carro/.test(t)) return "Transporte";
-      if (/cinema|jogo|bar|lazer/.test(t)) return "Lazer";
-      if (/farm[aá]cia|m[eé]dico|sa[uú]de/.test(t)) return "Saúde";
+      if (/mercado|almo[cç]o|jantar|lanche|ifood|caf[eé]|padaria|supermercado/.test(t)) return "Alimentação";
+      if (/aluguel|luz|energia|[aá]gua|internet|casa|condom[ií]nio/.test(t)) return "Moradia";
+      if (/uber|99|gasolina|[oô]nibus|carro|combust[ií]vel|posto/.test(t)) return "Transporte";
+      if (/cinema|jogo|bar|lazer|streaming/.test(t)) return "Lazer";
+      if (/farm[aá]cia|m[eé]dico|sa[uú]de|cl[ií]nica|hospital/.test(t)) return "Saúde";
       return "Outros";
+    }
+
+    function parseSignedNumber(raw) {
+      if (!raw) return null;
+      let s = String(raw).replace(/r\$\s*/gi, "").replace(/\s+/g, "").trim();
+      const neg = /^-|\(|-$/.test(s);
+      s = s.replace(/[()+-]/g, "");
+      if (s.includes(",") && s.includes(".")) {
+        s = s.replace(/\./g, "").replace(",", ".");
+      } else if (s.includes(",")) {
+        s = s.replace(",", ".");
+      }
+      const n = parseFloat(s);
+      if (Number.isNaN(n)) return null;
+      return neg ? -Math.abs(n) : n;
+    }
+
+    function splitCsvLine(line, sep) {
+      const out = [];
+      let cur = "";
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === "\"") {
+          inQ = !inQ;
+        } else if (ch === sep && !inQ) {
+          out.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function parseOfxText(text) {
+      const items = [];
+      const blocks = text.split(/<STMTTRN>/i).slice(1);
+      for (const blk of blocks) {
+        const amtMatch = blk.match(/<TRNAMT>([^\r\n<]+)/i);
+        const nameMatch = blk.match(/<(NAME|MEMO)>([^\r\n<]+)/i);
+        const rawAmt = parseSignedNumber(amtMatch?.[1] || "");
+        if (rawAmt === null || Math.abs(rawAmt) === 0) continue;
+        const desc = (nameMatch?.[2] || "Movimentação OFX").trim().slice(0, 100);
+        const type = rawAmt < 0 ? "expense" : "income";
+        items.push({
+          selected: true,
+          type,
+          category: guessCategory(desc, type),
+          amount: Math.abs(rawAmt),
+          description: desc
+        });
+      }
+      return items;
+    }
+
+    function parseCsvOrTextStatement(text) {
+      const lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const items = [];
+      const sep = lines.some((l) => l.includes(";")) ? ";" : ",";
+
+      for (const line of lines) {
+        if (/^(data|date|dt|saldo|balance|total)\b/i.test(line)) continue;
+        const cols = splitCsvLine(line, sep);
+        if (cols.length >= 2) {
+          let amt = null;
+          let amtIdx = -1;
+          for (let i = cols.length - 1; i >= 0; i--) {
+            if (/[+-]?\s*(?:r\$)?\s*\d[\d.]*,\d{2}|\d+\.\d{2}/i.test(cols[i])) {
+              amt = parseSignedNumber(cols[i]);
+              amtIdx = i;
+              if (amt !== null) break;
+            }
+          }
+          if (amt !== null && Math.abs(amt) > 0) {
+            const descParts = cols.filter((_, idx) => idx !== amtIdx && !/^\d{1,4}[\/-]\d{1,2}[\/-]\d{1,4}$/.test(cols[idx]));
+            const desc = (descParts.join(" — ") || "Lançamento de extrato").slice(0, 100);
+            const type = amt < 0 ? "expense" : "income";
+            items.push({
+              selected: true,
+              type,
+              category: guessCategory(desc, type),
+              amount: Math.abs(amt),
+              description: desc
+            });
+            continue;
+          }
+        }
+
+        const lineAmt = parseSignedNumber((line.match(/[+-]?\s*R?\$?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2}/) || [])[0] || "");
+        if (lineAmt !== null && Math.abs(lineAmt) > 0) {
+          const desc = line.replace(/[+-]?\s*R?\$?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2}/g, "").trim().slice(0, 100) || "Movimentação";
+          const isCredit = /\b(pix recebido|cr[eé]dito|transfer[eê]ncia recebida|dep[oó]sito|sal[aá]rio)\b/i.test(line);
+          const type = lineAmt < 0 ? "expense" : (isCredit ? "income" : "expense");
+          items.push({
+            selected: true,
+            type,
+            category: guessCategory(desc, type),
+            amount: Math.abs(lineAmt),
+            description: desc
+          });
+        }
+      }
+      return items;
+    }
+
+    function parsePixReceiptText(text) {
+      const clean = String(text || "");
+      const amount = parseAmount(clean);
+      if (!amount || amount <= 0) return [];
+      const isReceived = /\b(pix recebido|recebido de|origem|cr[eé]dito)\b/i.test(clean) && !/\b(pix enviado|comprovante de transfer[eê]ncia|destino|pagador)\b/i.test(clean);
+      const type = isReceived ? "income" : "expense";
+      const partyMatch = clean.match(/(?:recebedor|favorecido|destino|pagador|para|de)\s*[:\-]?\s*([^\r\n]{3,50})/i);
+      const party = partyMatch ? partyMatch[1].replace(/\s+/g, " ").trim() : "";
+      const description = (party ? `Pix — ${party}` : (type === "income" ? "Pix recebido" : "Comprovante Pix")).slice(0, 100);
+      return [{
+        selected: true,
+        type,
+        category: guessCategory(description + " " + clean, type),
+        amount,
+        description
+      }];
+    }
+
+    async function extractPdfText(file) {
+      if (!window.pdfjsLib) return "";
+      const buf = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+      let full = "";
+      const maxPages = Math.min(pdf.numPages, 10);
+      for (let p = 1; p <= maxPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        full += content.items.map((it) => it.str).join(" ") + "\n";
+      }
+      return full;
+    }
+
+    function openChatImportPreview(sourceLabel, items) {
+      pendingImportedItems = items.slice(0, 50);
+      const preview = el("chatImportPreview");
+      const rows = el("chatImportRows");
+      el("chatImportTitle").textContent = `Prévia (${sourceLabel}): ${pendingImportedItems.length} lançamento(s) encontrado(s)`;
+
+      rows.innerHTML = pendingImportedItems.map((it, idx) => `
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs">
+          <label class="flex items-center gap-2 flex-1 min-w-[160px]">
+            <input type="checkbox" data-imp-check="${idx}" ${it.selected ? "checked" : ""} class="h-4 w-4 rounded border-slate-600 bg-slate-800 text-emerald-500" />
+            <input type="text" data-imp-desc="${idx}" value="${esc(it.description)}" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
+          </label>
+          <select data-imp-type="${idx}" class="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
+            <option value="expense" ${it.type === "expense" ? "selected" : ""}>Saída</option>
+            <option value="income" ${it.type === "income" ? "selected" : ""}>Entrada</option>
+          </select>
+          <input type="number" step="0.01" min="0.01" data-imp-amt="${idx}" value="${Number(it.amount).toFixed(2)}" class="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white" />
+        </div>
+      `).join("");
+
+      preview.classList.remove("hidden");
+    }
+
+    function closeChatImportPreview() {
+      pendingImportedItems = [];
+      el("chatImportRows").innerHTML = "";
+      el("chatImportPreview").classList.add("hidden");
+    }
+
+    async function handleChatFileUpload(file) {
+      if (!file) return;
+      const name = file.name || "arquivo";
+      const ext = name.split(".").pop()?.toLowerCase() || "";
+      await addChatMsg("user", `📎 Enviou: **${name}**`);
+      showToast("Lendo arquivo no navegador...", "info");
+
+      try {
+        let items = [];
+        if (file.type.startsWith("image/")) {
+          if (typeof Tesseract === "undefined") {
+            await addChatMsg("bot", "OCR indisponível no momento. Tente novamente ou digite o valor do Pix.");
+            return;
+          }
+          const res = await Tesseract.recognize(file, "por");
+          const ocrText = res?.data?.text || "";
+          items = parsePixReceiptText(ocrText);
+          if (!items.length) items = parseCsvOrTextStatement(ocrText);
+        } else if (ext === "pdf" || file.type === "application/pdf") {
+          const pdfText = await extractPdfText(file);
+          items = parseCsvOrTextStatement(pdfText);
+          if (!items.length) items = parsePixReceiptText(pdfText);
+        } else if (ext === "ofx" || ext === "qfx") {
+          const txt = await file.text();
+          items = parseOfxText(txt);
+        } else {
+          const txt = await file.text();
+          items = parseCsvOrTextStatement(txt);
+          if (!items.length) items = parsePixReceiptText(txt);
+        }
+
+        if (!items.length) {
+          await addChatMsg("bot", "Não consegui identificar lançamentos legíveis nesse arquivo. Se for PDF escaneado, envie um print/foto do comprovante.");
+          return;
+        }
+
+        openChatImportPreview(name, items);
+        await addChatMsg("bot", `Encontrei **${items.length}** lançamento(s) em *${name}*. Revise na prévia abaixo e clique em **Confirmar lançamentos**.`);
+      } catch {
+        await addChatMsg("bot", "Falha ao ler o arquivo. Verifique se o formato é válido.");
+      }
     }
 
     async function processChat(raw) {
@@ -1286,7 +1514,7 @@
         return;
       }
 
-      await addChatMsg("bot", "Não entendi o valor. Tente *\"Gastei 50 no mercado\"* ou *\"saldo\"*.");
+      await addChatMsg("bot", "Não entendi o valor. Tente *\"Gastei 50 no mercado\"*, *\"saldo\"* ou anexe um comprovante/extrato em 📎.");
     }
 
     function renderInstallments() {
@@ -1850,6 +2078,32 @@
       const val = el("chatInput").value;
       el("chatInput").value = "";
       processChat(val);
+    });
+    el("chatAttachBtn").addEventListener("click", () => el("chatFileInput").click());
+    el("chatFileInput").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (f) await handleChatFileUpload(f);
+    });
+    el("chatImportCancelBtn").addEventListener("click", closeChatImportPreview);
+    el("chatImportConfirmBtn").addEventListener("click", async () => {
+      let saved = 0;
+      for (let idx = 0; idx < pendingImportedItems.length; idx++) {
+        const checked = el("chatImportRows").querySelector(`[data-imp-check="${idx}"]`)?.checked;
+        if (!checked) continue;
+        const desc = (el("chatImportRows").querySelector(`[data-imp-desc="${idx}"]`)?.value || "").trim() || "Importado";
+        const type = el("chatImportRows").querySelector(`[data-imp-type="${idx}"]`)?.value || "expense";
+        const amt = parseFloat(el("chatImportRows").querySelector(`[data-imp-amt="${idx}"]`)?.value);
+        if (!(amt > 0)) continue;
+        const ok = await saveTransaction(type, guessCategory(desc, type), amt, desc.slice(0, 100));
+        if (ok) saved++;
+        else break;
+      }
+      closeChatImportPreview();
+      if (saved > 0) {
+        showToast(`${saved} lançamento(s) importado(s)!`);
+        await addChatMsg("bot", `✅ Importei **${saved}** lançamento(s) para o Firestore.`);
+      }
     });
     document.querySelectorAll(".quick-chip").forEach((c) => c.addEventListener("click", () => processChat(c.dataset.quick)));
 
