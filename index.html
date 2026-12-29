@@ -565,12 +565,25 @@
                 <p class="mt-2 text-xs text-slate-300">Tudo do Básico + gráficos avançados, metas ilimitadas, backup JSON e prioridade no WhatsApp.</p>
               </div>
             </div>
-            <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Chave Pix para pagamento manual</div>
-                <strong id="pix-summary" class="text-sm text-white">macedodanilo043@gmail.com</strong>
+            <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Dados para Pix manual</div>
+                  <div class="mt-1 text-xs text-slate-200">
+                    Recebedor: <strong id="pix-receiver-name" class="text-white">Danilo Macedo Gonçalves</strong>
+                  </div>
+                  <div class="text-xs text-slate-200">
+                    Valor do plano selecionado: <strong id="pix-selected-value" class="text-emerald-300">R$ 19,99 (Plano Básico)</strong>
+                  </div>
+                  <div class="text-xs text-slate-200">
+                    Chave Pix (e-mail): <strong id="pix-summary" class="text-white">macedodanilo043@gmail.com</strong>
+                  </div>
+                </div>
+                <button id="btn-copy-pix" type="button" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500">📋 Copiar chave Pix</button>
               </div>
-              <button id="btn-copy-pix" type="button" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500">📋 Copiar chave Pix</button>
+              <p class="text-[11px] text-slate-300">
+                Confira o nome do recebedor e o valor exato antes de confirmar no app do seu banco. Depois, envie o comprovante no WhatsApp com seu UID.
+              </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <select id="plan-choice" class="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm text-white">
@@ -673,6 +686,7 @@
 
     const ADMIN_UID = "ZBSh38PPcUVARfPlTW8E6ww7dxC2";
     const PIX_KEY = "macedodanilo043@gmail.com";
+    const PIX_RECEIVER_NAME = "Danilo Macedo Gonçalves";
     const WHATSAPP_NUMBER = "5583986204568";
     const FREE_TX_LIMIT = 30;
     const LOCAL_EXTRA_PREFIX = "zinpay_extras_v1_";
@@ -940,8 +954,22 @@
     function refreshWhatsAppLink(user) {
       if (!user) return;
       const cfg = PLAN_CONFIG[planChoice.value] || PLAN_CONFIG.basic;
+
+      const receiverEl = el("pix-receiver-name");
+      if (receiverEl) receiverEl.textContent = PIX_RECEIVER_NAME;
+
+      const valueEl = el("pix-selected-value");
+      if (valueEl) valueEl.textContent = `${cfg.price} (Plano ${cfg.label})`;
+
       const text = encodeURIComponent(
-        `Olá! Fiz o Pix do ZinPay ${cfg.label} (${cfg.price}). Segue o comprovante.\nE-mail: ${user.email || "-"}\nUID: ${user.uid}`
+        `Olá! Fiz o Pix do ZinPay.\n` +
+        `• Plano: ${cfg.label}\n` +
+        `• Valor exato: ${cfg.price}\n` +
+        `• Recebedor: ${PIX_RECEIVER_NAME}\n` +
+        `• Chave Pix: ${PIX_KEY}\n` +
+        `• E-mail da conta: ${user.email || "-"}\n` +
+        `• UID: ${user.uid}\n\n` +
+        `Segue o comprovante para ativação.`
       );
       btnWhatsappProof.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${text}`;
     }
