@@ -1340,10 +1340,19 @@
         switchAppTab("plans");
         return false;
       }
+
+      const payload = {
+        type,
+        category,
+        amount: Number(amount),
+        description: String(description || "").slice(0, 120),
+        createdAt: new Date().toISOString()
+      };
+
       try {
         const functions = getFunctions(zp.bridge.app);
         const createTx = httpsCallable(functions, "createTransaction");
-        await createTx({ type, category, amount, description });
+        await createTx(payload);
         clearLimitAlert();
         financeMsg.textContent = "Lançamento salvo.";
         return true;
@@ -1357,6 +1366,27 @@
           switchAppTab("plans");
           return false;
         }
+
+        const db = zp?.bridge?.db;
+        if (db) {
+          try {
+            await addDoc(collection(db, "users", currentUser.uid, "transactions"), {
+              type: payload.type,
+              category: payload.category,
+              amount: payload.amount,
+              description: payload.description,
+              createdAt: serverTimestamp(),
+              source: "chat_import_fallback"
+            });
+            clearLimitAlert();
+            financeMsg.textContent = "Lançamento salvo no Firestore.";
+            return true;
+          } catch {
+            showToast("Erro ao salvar lançamento (CORS e permissão Firestore).", "error");
+            return false;
+          }
+        }
+
         showToast("Erro ao salvar lançamento.", "error");
         return false;
       }
@@ -2235,22 +2265,45 @@
         switchAppTab("plans");
         return;
       }
+
+      const btn = el("chatImportConfirmBtn");
+      btn.disabled = true;
+
       let saved = 0;
-      for (let idx = 0; idx < pendingImportedItems.length; idx++) {
-        const checked = el("chatImportRows").querySelector(`[data-imp-check="${idx}"]`)?.checked;
-        if (!checked) continue;
-        const desc = (el("chatImportRows").querySelector(`[data-imp-desc="${idx}"]`)?.value || "").trim() || "Importado";
-        const type = el("chatImportRows").querySelector(`[data-imp-type="${idx}"]`)?.value || "expense";
-        const amt = parseFloat(el("chatImportRows").querySelector(`[data-imp-amt="${idx}"]`)?.value);
-        if (!(amt > 0)) continue;
-        const ok = await saveTransaction(type, guessCategory(desc, type), amt, desc.slice(0, 100));
-        if (ok) saved++;
-        else break;
+      let failed = 0;
+
+      try {
+        for (let idx = 0; idx < pendingImportedItems.length; idx++) {
+          const checked = el("chatImportRows").querySelector(`[data-imp-check="${idx}"]`)?.checked;
+          if (!checked) continue;
+
+          const desc = (el("chatImportRows").querySelector(`[data-imp-desc="${idx}"]`)?.value || "").trim() || "Importado";
+          const type = el("chatImportRows").querySelector(`[data-imp-type="${idx}"]`)?.value === "income" ? "income" : "expense";
+          const rawAmt = String(el("chatImportRows").querySelector(`[data-imp-amt="${idx}"]`)?.value || "").replace(",", ".");
+          const amt = Number(rawAmt);
+
+          if (!Number.isFinite(amt) || amt <= 0) {
+            failed++;
+            continue;
+          }
+
+          const ok = await saveTransaction(type, guessCategory(desc, type), Number(amt.toFixed(2)), desc.slice(0, 100));
+          if (ok) saved++;
+          else {
+            failed++;
+            break;
+          }
+        }
+      } finally {
+        btn.disabled = false;
       }
-      closeChatImportPreview();
+
       if (saved > 0) {
+        closeChatImportPreview();
         showToast(`${saved} lançamento(s) importado(s)!`);
         await addChatMsg("bot", `✅ Importei **${saved}** lançamento(s) para o Firestore.`);
+      } else {
+        showToast(failed > 0 ? "Erro ao salvar os itens. Confira valores e plano." : "Marque ao menos um item para confirmar.", "error");
       }
     });
     document.querySelectorAll(".quick-chip").forEach((c) => c.addEventListener("click", () => processChat(c.dataset.quick)));
