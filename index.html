@@ -1377,8 +1377,7 @@
               category: payload.category,
               amount: payload.amount,
               description: payload.description,
-              createdAt: serverTimestamp(),
-              source: "chat_import_fallback"
+              createdAt: serverTimestamp()
             });
             clearLimitAlert();
             financeMsg.textContent = "Lançamento salvo no Firestore.";
