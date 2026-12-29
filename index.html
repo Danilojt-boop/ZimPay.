@@ -1407,7 +1407,7 @@
       };
 
       try {
-        const functions = getFunctions(zp.bridge.app);
+        const functions = getFunctions(zp.bridge.app, "us-central1");
         const createTx = httpsCallable(functions, "createTransaction");
         await createTx(payload);
         clearLimitAlert();
@@ -1416,7 +1416,9 @@
       } catch (err) {
         const code = String(err?.code || "");
         if (code.includes("resource-exhausted")) {
-          const msg = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico (R$ 19,99) ou Médio (R$ 39,99) via Pix.`;
+          const msg = planExpired
+            ? `Seu ${expiredPlanLabel} venceu e o limite do Plano Free (${FREE_TX_LIMIT} lançamentos) foi atingido. Pague via Pix e aguarde a liberação do Admin.`
+            : `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico (R$ 19,99) ou Médio (R$ 39,99) via Pix.`;
           financeMsg.textContent = msg;
           showLimitAlert(msg);
           showToast(msg, "error");
@@ -2026,8 +2028,10 @@
         isPaidActive = isPaidTier && data?.status === "active" && notExpired;
         activePlan = isPaidActive ? tier : "free";
 
-        planExpired = Boolean(isPaidTier && data?.status === "active" && hasValidExpiry && expiresAtMs <= Date.now());
-        expiredPlanLabel = tier === "medium" || tier === "pro" ? "Plano Médio" : "Plano Básico";
+        const wasPaidTier = tier === "basic" || tier === "medium" || tier === "pro" || data?.status === "expired";
+        const prevTier = data?.previousPlan || tier;
+        planExpired = Boolean((isPaidTier && data?.status === "active" && hasValidExpiry && expiresAtMs <= Date.now()) || data?.status === "expired");
+        expiredPlanLabel = prevTier === "medium" || prevTier === "pro" ? "Plano Médio" : "Plano Básico";
         expiredPlanDateStr = hasValidExpiry ? new Date(expiresAtMs).toLocaleDateString("pt-BR") : "";
 
         if (isPaidActive) {
@@ -2038,15 +2042,15 @@
             : "Ativo (Pix manual)";
           pixBox.classList.add("hidden");
           clearLimitAlert();
-        } else if (planExpired) {
+        } else if (planExpired && wasPaidTier) {
           planBadge.textContent = `${expiredPlanLabel} vencido`;
           planStatusText.textContent = `${expiredPlanLabel} vencido${expiredPlanDateStr ? ` em ${expiredPlanDateStr}` : ""}. Planos Básico e Médio bloqueados até o pagamento Pix e liberação do Admin.`;
           pixBox.classList.remove("hidden");
-          if (tier === "medium" || tier === "pro") planChoice.value = "medium";
+          if (prevTier === "medium" || prevTier === "pro") planChoice.value = "medium";
           else planChoice.value = "basic";
           refreshWhatsAppLink(user);
 
-          const noticeKey = `${user.uid}:${tier}:${expiresAtMs}`;
+          const noticeKey = `${user.uid}:${prevTier}:${expiresAtMs || data?.expiredAt || "exp"}`;
           if (lastExpiryNoticeKey !== noticeKey) {
             lastExpiryNoticeKey = noticeKey;
             showToast(`Seu ${expiredPlanLabel} venceu! Planos Básico e Médio bloqueados até o pagamento via Pix e liberação do Admin.`, "error");
