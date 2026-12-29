@@ -1,0 +1,36 @@
+name: Deploy Firebase Functions
+
+on:
+  push:
+    branches: [ principal ]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Instalar dependências da functions
+        run: npm --prefix functions install --no-audit --no-fund
+
+      - name: Enviar createTransaction para o Firebase
+        run: |
+          echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_ZINPAY }}' > sa.json
+          export GOOGLE_APPLICATION_CREDENTIALS="$PWD/sa.json"
+          npx --yes firebase-tools@latest deploy --only functions:createTransaction --project zinpay-7c40d --non-interactive
+        env:
+          FIREBASE_SERVICE_ACCOUNT_ZINPAY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ZINPAY }}
+
+      - name: Apagar chave temporária
+        if: always()
+        run: rm -f sa.json
