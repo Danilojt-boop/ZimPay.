@@ -245,6 +245,14 @@
         </div>
       </div>
 
+      <!-- Expired Plan Banner -->
+      <div id="expired-plan-bar" class="hidden border-t border-amber-500/45 bg-amber-950/75 px-4 py-2.5">
+        <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
+          <span id="expired-plan-bar-text" class="font-bold text-amber-200"></span>
+          <button id="goToPlansFromExpiredBtn" type="button" class="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950 hover:bg-amber-300">Renovar via Pix</button>
+        </div>
+      </div>
+
       <!-- Limit Alert Bar -->
       <div id="limit-alert-bar" class="hidden border-t border-rose-500/40 bg-rose-950/60 px-4 py-2.5">
         <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
@@ -345,7 +353,7 @@
         </div>
         <div id="advancedChartsLock" class="hidden rounded-2xl border border-amber-500/30 bg-slate-900 p-8 text-center">
           <h3 class="text-lg font-bold text-white">Gráficos Avançados Bloqueados</h3>
-          <p class="mt-1 text-xs text-slate-400">Exclusivo do Plano Médio (R$ 39,99/mês).</p>
+          <p id="chartsLockDesc" class="mt-1 text-xs text-slate-400">Exclusivo do Plano Médio (R$ 39,99/mês).</p>
           <button id="upgradeFromChartsBtn" type="button" class="mt-4 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-600 px-5 py-2.5 text-xs font-bold text-white">⚡ Assinar Plano Médio</button>
         </div>
       </section>
@@ -391,8 +399,8 @@
         </div>
 
         <div id="chatLockedBox" class="hidden rounded-2xl border border-amber-500/30 bg-slate-900 p-8 text-center space-y-3">
-          <h3 class="text-lg font-bold text-white">Chat Inteligente Bloqueado no Plano Free</h3>
-          <p class="mx-auto max-w-xl text-xs text-slate-400">
+          <h3 id="chatLockedTitle" class="text-lg font-bold text-white">Chat Inteligente Bloqueado no Plano Free</h3>
+          <p id="chatLockedDesc" class="mx-auto max-w-xl text-xs text-slate-400">
             Assine o <strong class="text-slate-200">Plano Básico (R$ 19,99/mês)</strong> para usar o Chat Inteligente ou o <strong class="text-slate-200">Plano Médio (R$ 39,99/mês)</strong> para liberar também a leitura de comprovantes e extratos.
           </p>
           <button id="upgradeFromChatBtn" type="button" class="rounded-xl bg-gradient-to-r from-emerald-500 to-blue-600 px-5 py-2.5 text-xs font-bold text-white">
@@ -561,6 +569,7 @@
             <h2 class="text-lg font-bold text-white">Planos ZinPay</h2>
             <p id="plan-status-text" class="mt-1 text-xs text-slate-400">Plano Free (até 30 lançamentos) — escolha Básico ou Médio e envie o Pix.</p>
           </div>
+          <div id="expired-plan-card" class="hidden rounded-xl border border-amber-500/45 bg-amber-950/60 px-4 py-3 text-xs leading-relaxed text-amber-100"></div>
           <div id="limit-alert" class="hidden rounded-xl border border-rose-500/45 bg-rose-950/60 px-4 py-3 text-sm font-semibold text-rose-200"></div>
           <div id="pix-box" class="space-y-4">
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -592,7 +601,7 @@
                 <button id="btn-copy-pix" type="button" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500">📋 Copiar chave Pix</button>
               </div>
               <p class="text-[11px] text-slate-300">
-                Confira o nome do recebedor e o valor exato antes de confirmar no app do seu banco. Depois, envie o comprovante no WhatsApp com seu UID.
+                Confira o nome do recebedor e o valor exato antes de confirmar no app do seu banco. Ativação em até 24h após conferência do comprovante com seu UID; renovação manual (sem cobrança automática).
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -727,6 +736,9 @@
     const sessionEmail = el("session-email");
     const planBadge = el("plan-badge");
     const headerBalance = el("headerBalance");
+    const expiredPlanBar = el("expired-plan-bar");
+    const expiredPlanBarText = el("expired-plan-bar-text");
+    const expiredPlanCard = el("expired-plan-card");
     const limitAlertBar = el("limit-alert-bar");
     const limitAlertBarText = el("limit-alert-bar-text");
 
@@ -782,6 +794,10 @@
     let adminClients = [];
     let activePlan = "free";
     let isPaidActive = false;
+    let planExpired = false;
+    let expiredPlanLabel = "";
+    let expiredPlanDateStr = "";
+    let lastExpiryNoticeKey = "";
     let barChartInstance = null;
     let doughnutChartInstance = null;
     let toastTimer = null;
@@ -859,7 +875,7 @@
         (type === "error" ? "border-red-500/40 bg-red-950/95 text-red-100" : type === "info" ? "border-blue-500/40 bg-blue-950/95 text-blue-100" : "border-emerald-500/40 bg-emerald-950/95 text-emerald-100");
       t.classList.remove("hidden");
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => t.classList.add("hidden"), 3500);
+      toastTimer = setTimeout(() => t.classList.add("hidden"), 4200);
     }
 
     function openModal({ title, message, bodyHTML = "", confirmText = "Confirmar", showCancel = true, onConfirm = null }) {
@@ -888,6 +904,24 @@
       limitAlert.textContent = "";
       limitAlert.classList.add("hidden");
       limitAlertBar.classList.add("hidden");
+    }
+
+    function renderExpiredPlanUI() {
+      const showExpired = planExpired && !isPaidActive && !isAdminUser();
+      if (!showExpired) {
+        expiredPlanBar.classList.add("hidden");
+        expiredPlanCard.classList.add("hidden");
+        return;
+      }
+      const datePart = expiredPlanDateStr ? ` em ${expiredPlanDateStr}` : "";
+      const msg = `Seu ${expiredPlanLabel} venceu${datePart}. Os planos Básico e Médio foram bloqueados até o pagamento via Pix e liberação do Admin.`;
+      expiredPlanBarText.textContent = `⏳ ${msg}`;
+      expiredPlanBar.classList.remove("hidden");
+      expiredPlanCard.innerHTML = `
+        <strong class="text-amber-200">Plano vencido — acesso bloqueado:</strong> ${esc(msg)}
+        <div class="mt-1 text-[11px] text-amber-200/80">Ativação em até 24h após conferência do comprovante com seu UID. Renovação manual (sem cobrança automática).</div>
+      `;
+      expiredPlanCard.classList.remove("hidden");
     }
 
     function switchScreen(name) {
@@ -978,7 +1012,8 @@
         `• Recebedor: ${PIX_RECEIVER_NAME}\n` +
         `• Chave Pix: ${PIX_KEY}\n` +
         `• E-mail da conta: ${user.email || "-"}\n` +
-        `• UID: ${user.uid}\n\n` +
+        `• UID: ${user.uid}\n` +
+        `• Ativação: até 24h após conferência do comprovante. Renovação manual (sem cobrança automática).\n\n` +
         `Segue o comprovante para ativação.`
       );
       btnWhatsappProof.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${text}`;
@@ -1109,11 +1144,29 @@
     }
 
     function applyPlanFeatureLocks() {
+      renderExpiredPlanUI();
       const chatAllowed = canUseSmartChat();
       const readerAllowed = canUseReceiptReader();
 
       el("chatUnlockedWrap")?.classList.toggle("hidden", !chatAllowed);
       el("chatLockedBox")?.classList.toggle("hidden", chatAllowed);
+
+      if (!chatAllowed) {
+        if (planExpired) {
+          el("chatLockedTitle").textContent = "Planos Básico e Médio Bloqueados por Vencimento";
+          el("chatLockedDesc").textContent = `Seu ${expiredPlanLabel} venceu${expiredPlanDateStr ? ` em ${expiredPlanDateStr}` : ""}. Realize o pagamento via Pix na aba Planos e aguarde a liberação do Admin para voltar ao Chat Inteligente.`;
+        } else {
+          el("chatLockedTitle").textContent = "Chat Inteligente Bloqueado no Plano Free";
+          el("chatLockedDesc").innerHTML = `Assine o <strong class="text-slate-200">Plano Básico (R$ 19,99/mês)</strong> para usar o Chat Inteligente ou o <strong class="text-slate-200">Plano Médio (R$ 39,99/mês)</strong> para liberar também a leitura de comprovantes e extratos.`;
+        }
+      }
+
+      const chartsLockDesc = el("chartsLockDesc");
+      if (chartsLockDesc) {
+        chartsLockDesc.textContent = planExpired
+          ? `Seu ${expiredPlanLabel} venceu. Planos Básico e Médio bloqueados até o pagamento Pix e liberação do Admin.`
+          : "Exclusivo do Plano Médio (R$ 39,99/mês).";
+      }
 
       const attachBtn = el("chatAttachBtn");
       if (attachBtn) {
@@ -1333,7 +1386,9 @@
     async function saveTransaction(type, category, amount, description) {
       if (!currentUser || !zp?.bridge?.app) return false;
       if (!isPaidActive && transactions.length >= FREE_TX_LIMIT) {
-        const msg = `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico (R$ 19,99) ou Médio (R$ 39,99) via Pix.`;
+        const msg = planExpired
+          ? `Seu ${expiredPlanLabel} venceu e o limite do Plano Free (${FREE_TX_LIMIT} lançamentos) foi atingido. Pague via Pix e aguarde a liberação do Admin.`
+          : `Limite do Plano Free (${FREE_TX_LIMIT} lançamentos) atingido. Assine o Básico (R$ 19,99) ou Médio (R$ 39,99) via Pix.`;
         financeMsg.textContent = msg;
         showLimitAlert(msg);
         showToast(msg, "error");
@@ -1629,7 +1684,7 @@
 
     async function processChat(raw) {
       if (!canUseSmartChat()) {
-        showToast("Chat Inteligente disponível nos planos Básico e Médio.", "error");
+        showToast(planExpired ? "Seu plano venceu. Renove via Pix para usar o Chat Inteligente." : "Chat Inteligente disponível nos planos Básico e Médio.", "error");
         switchAppTab("plans");
         return;
       }
@@ -1963,19 +2018,39 @@
       unsubSub = onSnapshot(doc(db, "users", user.uid, "profile", "subscription"), (snap) => {
         const data = snap.exists() ? snap.data() : null;
         const expiresAtMs = data?.expiresAt ? Date.parse(data.expiresAt) : null;
-        const notExpired = !expiresAtMs || Number.isNaN(expiresAtMs) || expiresAtMs > Date.now();
+        const hasValidExpiry = Boolean(expiresAtMs && !Number.isNaN(expiresAtMs));
+        const notExpired = !hasValidExpiry || expiresAtMs > Date.now();
         const tier = data?.plan;
+        const isPaidTier = tier === "basic" || tier === "medium" || tier === "pro";
 
-        isPaidActive = (tier === "basic" || tier === "medium" || tier === "pro") && data?.status === "active" && notExpired;
+        isPaidActive = isPaidTier && data?.status === "active" && notExpired;
         activePlan = isPaidActive ? tier : "free";
 
+        planExpired = Boolean(isPaidTier && data?.status === "active" && hasValidExpiry && expiresAtMs <= Date.now());
+        expiredPlanLabel = tier === "medium" || tier === "pro" ? "Plano Médio" : "Plano Básico";
+        expiredPlanDateStr = hasValidExpiry ? new Date(expiresAtMs).toLocaleDateString("pt-BR") : "";
+
         if (isPaidActive) {
+          lastExpiryNoticeKey = "";
           planBadge.textContent = activePlan === "medium" ? "Plano Médio ativo" : "Plano Básico ativo";
-          planStatusText.textContent = data?.expiresAt
-            ? `Ativo até ${new Date(data.expiresAt).toLocaleDateString("pt-BR")}`
+          planStatusText.textContent = hasValidExpiry
+            ? `Ativo até ${new Date(expiresAtMs).toLocaleDateString("pt-BR")}`
             : "Ativo (Pix manual)";
           pixBox.classList.add("hidden");
           clearLimitAlert();
+        } else if (planExpired) {
+          planBadge.textContent = `${expiredPlanLabel} vencido`;
+          planStatusText.textContent = `${expiredPlanLabel} vencido${expiredPlanDateStr ? ` em ${expiredPlanDateStr}` : ""}. Planos Básico e Médio bloqueados até o pagamento Pix e liberação do Admin.`;
+          pixBox.classList.remove("hidden");
+          if (tier === "medium" || tier === "pro") planChoice.value = "medium";
+          else planChoice.value = "basic";
+          refreshWhatsAppLink(user);
+
+          const noticeKey = `${user.uid}:${tier}:${expiresAtMs}`;
+          if (lastExpiryNoticeKey !== noticeKey) {
+            lastExpiryNoticeKey = noticeKey;
+            showToast(`Seu ${expiredPlanLabel} venceu! Planos Básico e Médio bloqueados até o pagamento via Pix e liberação do Admin.`, "error");
+          }
         } else {
           planBadge.textContent = "Plano Free";
           planStatusText.textContent = `Plano Free (até ${FREE_TX_LIMIT} lançamentos) — escolha Básico ou Médio e envie o Pix.`;
@@ -2019,6 +2094,10 @@
         adminClients = [];
         extras = createEmptyExtras();
         isPaidActive = false;
+        planExpired = false;
+        expiredPlanLabel = "";
+        expiredPlanDateStr = "";
+        lastExpiryNoticeKey = "";
         activePlan = "free";
         applyPlanFeatureLocks();
         setAdminNavVisibility(false);
@@ -2131,7 +2210,7 @@
       });
     });
 
-    ["goToPlansFromAlertBtn", "upgradeFromChartsBtn", "upgradeFromChatBtn"].forEach((id) => {
+    ["goToPlansFromExpiredBtn", "goToPlansFromAlertBtn", "upgradeFromChartsBtn", "upgradeFromChatBtn"].forEach((id) => {
       el(id)?.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2475,7 +2554,7 @@
         openModal({
           title: "Termos de Uso — ZinPay",
           message: "Versão 2026-v1",
-          bodyHTML: `<div class="space-y-2 text-xs text-slate-300"><p>1. O ZinPay oferece controle financeiro pessoal com sincronização em nuvem.</p><p>2. Plano Free (até 30 lançamentos), Básico (R$ 19,99/mês) e Médio (R$ 39,99/mês) com ativação via Pix manual.</p><p>3. O usuário é responsável pela exatidão dos dados lançados.</p></div>`,
+          bodyHTML: `<div class="space-y-2 text-xs text-slate-300"><p>1. O ZinPay oferece controle financeiro pessoal com sincronização em nuvem.</p><p>2. Plano Free (até 30 lançamentos), Básico (R$ 19,99/mês) e Médio (R$ 39,99/mês) com ativação via Pix manual.</p><p>3. <strong>Ativação, renovação e cancelamento:</strong> a ativação ocorre em até 24 horas após o envio do comprovante com o UID. Não há cobrança automática: a renovação é manual a cada ciclo, e você pode cancelar deixando de renovar (sem reembolso proporcional de períodos já ativados, salvo direito legal aplicável). Ao vencer, os planos Básico e Médio ficam bloqueados até novo pagamento e liberação do Admin.</p><p>4. O usuário é responsável pela exatidão dos dados lançados.</p></div>`,
           confirmText: "Fechar",
           showCancel: false
         });
