@@ -1341,11 +1341,13 @@
         return false;
       }
 
+      const cleanAmount = Number(amount);
+      const cleanDesc = String(description || "").slice(0, 120);
       const payload = {
         type,
         category,
-        amount: Number(amount),
-        description: String(description || "").slice(0, 120),
+        amount: cleanAmount,
+        description: cleanDesc,
         createdAt: new Date().toISOString()
       };
 
@@ -1381,13 +1383,15 @@
             clearLimitAlert();
             financeMsg.textContent = "Lançamento salvo no Firestore.";
             return true;
-          } catch {
-            showToast("Erro ao salvar lançamento (CORS e permissão Firestore).", "error");
+          } catch (fsErr) {
+            console.error("Firestore fallback error:", fsErr);
+            const fsCode = fsErr?.code || "firestore-error";
+            showToast(`Erro ao salvar no Firestore (${fsCode}).`, "error");
             return false;
           }
         }
 
-        showToast("Erro ao salvar lançamento.", "error");
+        showToast("Erro ao salvar lançamento (sem instância do Firestore).", "error");
         return false;
       }
     }
