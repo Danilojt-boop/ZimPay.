@@ -12,9 +12,10 @@ const db = getFirestore();
 const FREE_TX_LIMIT = 30;
 
 const ALLOWED_ORIGINS = [
-  "https://danilojt-boop.github.io",
-  "http://localhost:5173",
-  "http://127.0.0.1:5500"
+  "https://danilojt-boop.github.io"
+  // Se estiver testando no seu notebook, pode descomentar as linhas abaixo:
+  // "http://localhost:5173",
+  // "http://127.0.0.1:5500"
 ];
 
 function hasActivePaidPlan(sub) {
@@ -22,9 +23,9 @@ function hasActivePaidPlan(sub) {
   const plan = sub.plan;
   const isPaidTier = plan === "basic" || plan === "medium" || plan === "pro";
   if (!isPaidTier || sub.status !== "active") return false;
-  if (!sub.expiresAt) return true;
+  if (!sub.expiresAt) return false;
   const expMs = Date.parse(sub.expiresAt);
-  return Number.isNaN(expMs) || expMs > Date.now();
+  return !Number.isNaN(expMs) && expMs > Date.now();
 }
 
 exports.createTransaction = onCall(
@@ -76,7 +77,8 @@ exports.createTransaction = onCall(
 exports.expireSubscriptions = onSchedule(
   { region: "us-central1", schedule: "every 24 hours" },
   async () => {
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     const snap = await db
       .collection("admin_subscriptions")
       .where("status", "==", "active")
@@ -89,7 +91,7 @@ exports.expireSubscriptions = onSchedule(
       const sub = docSnap.data();
       if (!sub.expiresAt) return;
       const expMs = Date.parse(sub.expiresAt);
-      if (!Number.isNaN(expMs) && sub.expiresAt <= nowIso) {
+      if (!Number.isNaN(expMs) && expMs <= nowMs) {
         const uid = docSnap.id;
         const expiredPatch = {
           plan: "free",
