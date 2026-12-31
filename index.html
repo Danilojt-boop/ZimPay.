@@ -2036,14 +2036,52 @@
         const reqBox = el("plan-request-status");
         if (!reqBox) return;
         if (!snap.exists()) {
+          reqBox.innerHTML = "";
           reqBox.classList.add("hidden");
           return;
         }
         const req = snap.data();
+        if (req.status === "cancelled") {
+          reqBox.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span>Última solicitação cancelada pelo usuário. Você pode enviar uma nova solicitação quando quiser.</span>
+            </div>
+          `;
+          reqBox.classList.remove("hidden");
+          return;
+        }
         const planLabel = req.requestedPlan === "medium" ? "Médio (R$ 19,99)" : "Básico (R$ 9,99)";
         const st = req.status === "approved" ? "Aprovada" : req.status === "rejected" ? "Recusada" : "Pendente de conferência";
-        reqBox.textContent = `Última solicitação: ${planLabel} • Status: ${st}. Envie o comprovante no WhatsApp com seu UID.`;
+        const canCancel = req.status === "pending";
+        reqBox.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span>Última solicitação: <strong>${esc(planLabel)}</strong> • Status: <strong>${esc(st)}</strong>. Envie o comprovante no WhatsApp com seu UID.</span>
+            ${canCancel ? `<button id="btn-cancel-plan-request" type="button" class="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-500/25">Cancelar solicitação</button>` : ""}
+          </div>
+        `;
         reqBox.classList.remove("hidden");
+        el("btn-cancel-plan-request")?.addEventListener("click", () => {
+          openModal({
+            title: "Cancelar solicitação de plano",
+            message: `Deseja cancelar sua solicitação do Plano ${planLabel}?`,
+            confirmText: "Sim, cancelar",
+            onConfirm: async () => {
+              const dbNow = zp?.bridge?.db;
+              if (!currentUser || !dbNow) return false;
+              try {
+                await deleteDoc(doc(dbNow, "users", currentUser.uid, "profile", "plan_request"));
+                try {
+                  await deleteDoc(doc(dbNow, "plan_requests", currentUser.uid));
+                } catch {}
+                billingMsg.textContent = "Solicitação cancelada.";
+                showToast("Solicitação cancelada!");
+              } catch {
+                showToast("Não foi possível cancelar a solicitação.", "error");
+                return false;
+              }
+            }
+          });
+        });
       });
 
       if (isAdminUser(user)) {
@@ -2251,6 +2289,7 @@
             <div class="flex items-center gap-2">
               <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${stBadge}">${esc(r.status || "pending")}</span>
               <button type="button" data-req-uid="${esc(r.uid)}" data-req-email="${esc(r.email || "")}" data-req-plan="${esc(r.requestedPlan || "basic")}" class="load-req-btn rounded-lg bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-500">Ativar agora</button>
+              <button type="button" data-cancel-req-uid="${esc(r.uid)}" class="cancel-req-btn rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/25">Cancelar solicitação</button>
             </div>
           </li>
         `;
@@ -2262,6 +2301,34 @@
           adminPlanTier.value = b.dataset.reqPlan === "medium" ? "medium" : "basic";
           adminTargetUid.focus();
           showToast("Dados carregados no formulário de ativação.");
+        });
+      });
+      listEl.querySelectorAll(".cancel-req-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const targetUid = b.dataset.cancelReqUid || "";
+          if (!targetUid) return;
+          openModal({
+            title: "Cancelar solicitação do cliente",
+            message: `Deseja cancelar e remover a solicitação de plano do UID ${targetUid}?`,
+            confirmText: "Cancelar solicitação",
+            onConfirm: async () => {
+              const dbNow = zp?.bridge?.db;
+              if (!currentUser || !isAdminUser() || !dbNow) return false;
+              try {
+                await deleteDoc(doc(dbNow, "plan_requests", targetUid));
+                try {
+                  await setDoc(doc(dbNow, "users", targetUid, "profile", "plan_request"), {
+                    status: "cancelled",
+                    updatedAt: serverTimestamp()
+                  }, { merge: true });
+                } catch {}
+                showToast("Solicitação cancelada!");
+              } catch {
+                showToast("Erro ao cancelar solicitação.", "error");
+                return false;
+              }
+            }
+          });
         });
       });
     }
