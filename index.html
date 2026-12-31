@@ -650,9 +650,12 @@
             <ul id="admin-requests-list" class="space-y-2"></ul>
           </div>
           <div class="pt-4 border-t border-slate-800">
-            <div class="mb-3 flex items-center justify-between">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-bold text-white">Clientes e vencimentos (top 10 — ordem alfabética)</h3>
-              <span id="admin-clients-count" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">0 registros</span>
+              <div class="flex items-center gap-2">
+                <input id="admin-search-input" type="text" placeholder="Buscar e-mail ou UID..." class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-white" />
+                <span id="admin-clients-count" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">0 registros</span>
+              </div>
             </div>
             <ul id="admin-clients-list" class="space-y-2"></ul>
           </div>
@@ -1929,8 +1932,16 @@
       }
 
       const now = Date.now();
+      const q = (el("admin-search-input")?.value || "").trim().toLowerCase();
       const getSortEmail = (c) => String(c.email || c.label || c.uid || "").trim().toLowerCase();
-      const sorted = [...adminClients].sort((a, b) => getSortEmail(a).localeCompare(getSortEmail(b), "pt-BR"));
+      const filtered = q
+        ? adminClients.filter((c) =>
+            String(c.email || "").toLowerCase().includes(q) ||
+            String(c.label || "").toLowerCase().includes(q) ||
+            String(c.uid || "").toLowerCase().includes(q)
+          )
+        : adminClients;
+      const sorted = [...filtered].sort((a, b) => getSortEmail(a).localeCompare(getSortEmail(b), "pt-BR"));
       const mainRows = sorted.slice(0, 10);
       const historyRows = sorted.slice(10);
 
@@ -2242,6 +2253,7 @@
       }
     });
 
+    el("admin-search-input")?.addEventListener("input", renderAdminClients);
     el("btn-logout").addEventListener("click", async () => {
       if (auth) await signOut(auth);
     });
