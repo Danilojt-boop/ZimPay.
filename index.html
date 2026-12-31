@@ -611,8 +611,10 @@
               </select>
               <input id="client-uid-display" type="text" readonly class="flex-1 min-w-[200px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-slate-200" />
               <button id="btn-copy-uid" type="button" class="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-700">Copiar UID</button>
+              <button id="btn-request-plan" type="button" class="rounded-xl bg-gradient-to-r from-blue-500 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow hover:opacity-95">📝 Solicitar plano</button>
               <a id="btn-whatsapp-proof" href="#" target="_blank" rel="noopener noreferrer" class="rounded-xl bg-gradient-to-r from-emerald-500 to-green-600 px-4 py-2.5 text-xs font-bold text-white shadow hover:opacity-95">📲 Enviar comprovante no WhatsApp</a>
             </div>
+            <div id="plan-request-status" class="hidden rounded-xl border border-blue-500/35 bg-blue-500/10 px-4 py-2.5 text-xs text-blue-200"></div>
             <p id="billing-msg" class="text-xs text-slate-400"></p>
           </div>
         </div>
@@ -640,6 +642,13 @@
             <button type="submit" class="rounded-xl bg-gradient-to-r from-violet-500 to-blue-600 px-4 py-2.5 text-xs font-bold text-white">Aplicar no Firestore</button>
           </form>
           <p id="admin-msg" class="text-xs text-slate-300"></p>
+          <div class="pt-4 border-t border-slate-800">
+            <div class="mb-3 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white">Solicitações de planos (Pix)</h3>
+              <span id="admin-requests-count" class="rounded-full bg-blue-500/15 border border-blue-500/30 px-2.5 py-0.5 text-[10px] font-bold text-blue-300">0 pendentes</span>
+            </div>
+            <ul id="admin-requests-list" class="space-y-2"></ul>
+          </div>
           <div class="pt-4 border-t border-slate-800">
             <div class="mb-3 flex items-center justify-between">
               <h3 class="text-sm font-bold text-white">Clientes e vencimentos</h3>
@@ -800,10 +809,13 @@
     let modalOnConfirm = null;
     let pendingImportedItems = [];
 
+    let adminRequests = [];
     let unsubTx = null;
     let unsubBudget = null;
     let unsubSub = null;
+    let unsubPlanRequest = null;
     let unsubAdminClients = null;
+    let unsubAdminRequests = null;
     let unsubGoals = null;
     let unsubInstallments = null;
     let unsubRecurring = null;
@@ -1022,7 +1034,9 @@
       if (unsubTx) { unsubTx(); unsubTx = null; }
       if (unsubBudget) { unsubBudget(); unsubBudget = null; }
       if (unsubSub) { unsubSub(); unsubSub = null; }
+      if (unsubPlanRequest) { unsubPlanRequest(); unsubPlanRequest = null; }
       if (unsubAdminClients) { unsubAdminClients(); unsubAdminClients = null; }
+      if (unsubAdminRequests) { unsubAdminRequests(); unsubAdminRequests = null; }
       stopExtraListeners();
     }
 
@@ -1990,9 +2004,12 @@
         if (isPaidActive) {
           lastExpiryNoticeKey = "";
           planBadge.textContent = activePlan === "medium" ? "Plano Médio ativo" : "Plano Básico ativo";
-          planStatusText.textContent = hasValidExpiry ? `Ativo até ${new Date(expiresAtMs).toLocaleDateString("pt-BR")}`
-            : "Ativo (Pix manual)";
-          pixBox.classList.add("hidden");
+          planStatusText.textContent = hasValidExpiry
+            ? `Ativo até ${new Date(expiresAtMs).toLocaleDateString("pt-BR")} — você pode alterar/renovar o plano via Pix abaixo.`
+            : "Ativo (Pix manual) — você pode alterar/renovar o plano via Pix abaixo.";
+          pixBox.classList.remove("hidden");
+          if (activePlan === "basic" && planChoice.value === "basic") planChoice.value = "medium";
+          refreshWhatsAppLink(user);
           clearLimitAlert();
         } else if (planExpired) {
           planBadge.textContent = `${expiredPlanLabel} vencido`;
@@ -2015,6 +2032,20 @@
         renderAll();
       });
 
+      unsubPlanRequest = onSnapshot(doc(db, "users", user.uid, "profile", "plan_request"), (snap) => {
+        const reqBox = el("plan-request-status");
+        if (!reqBox) return;
+        if (!snap.exists()) {
+          reqBox.classList.add("hidden");
+          return;
+        }
+        const req = snap.data();
+        const planLabel = req.requestedPlan === "medium" ? "Médio (R$ 19,99)" : "Básico (R$ 9,99)";
+        const st = req.status === "approved" ? "Aprovada" : req.status === "rejected" ? "Recusada" : "Pendente de conferência";
+        reqBox.textContent = `Última solicitação: ${planLabel} • Status: ${st}. Envie o comprovante no WhatsApp com seu UID.`;
+        reqBox.classList.remove("hidden");
+      });
+
       if (isAdminUser(user)) {
         unsubAdminClients = onSnapshot(collection(db, "admin_subscriptions"), (snap) => {
           adminClients = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
@@ -2022,9 +2053,15 @@
         }, () => {
           adminMsg.textContent = "Libere a coleção admin_subscriptions nas regras do Firestore para ver a lista.";
         });
+        unsubAdminRequests = onSnapshot(collection(db, "plan_requests"), (snap) => {
+          adminRequests = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+          renderAdminRequests();
+        }, () => {});
       } else {
         adminClients = [];
+        adminRequests = [];
         renderAdminClients();
+        renderAdminRequests();
       }
 
       startExtraListeners(user);
@@ -2189,6 +2226,69 @@
     btnCopyPix.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(PIX_KEY); showToast("Chave Pix copiada!"); }
       catch { billingMsg.textContent = PIX_KEY; }
+    });
+
+    function renderAdminRequests() {
+      const listEl = el("admin-requests-list");
+      const countEl = el("admin-requests-count");
+      if (!listEl || !countEl) return;
+      const pending = adminRequests.filter((r) => r.status === "pending");
+      countEl.textContent = `${pending.length} pendente${pending.length === 1 ? "" : "s"}`;
+      if (!adminRequests.length) {
+        listEl.innerHTML = `<li class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-center text-xs text-slate-400">Nenhuma solicitação registrada.</li>`;
+        return;
+      }
+      listEl.innerHTML = adminRequests.map((r) => {
+        const planLabel = r.requestedPlan === "medium" ? "Médio (R$ 19,99)" : "Básico (R$ 9,99)";
+        const stBadge = r.status === "approved" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+          : "border-amber-500/40 bg-amber-500/15 text-amber-300";
+        return `
+          <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
+            <div>
+              <div class="font-semibold text-white break-all">${esc(r.email || r.uid)}</div>
+              <div class="text-[11px] text-slate-400">UID: ${esc(r.uid)} • Pedido: ${planLabel}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${stBadge}">${esc(r.status || "pending")}</span>
+              <button type="button" data-req-uid="${esc(r.uid)}" data-req-email="${esc(r.email || "")}" data-req-plan="${esc(r.requestedPlan || "basic")}" class="load-req-btn rounded-lg bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-500">Ativar agora</button>
+            </div>
+          </li>
+        `;
+      }).join("");
+      listEl.querySelectorAll(".load-req-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          adminTargetUid.value = b.dataset.reqUid || "";
+          adminTargetLabel.value = b.dataset.reqEmail || "";
+          adminPlanTier.value = b.dataset.reqPlan === "medium" ? "medium" : "basic";
+          adminTargetUid.focus();
+          showToast("Dados carregados no formulário de ativação.");
+        });
+      });
+    }
+
+    el("btn-request-plan")?.addEventListener("click", async () => {
+      const db = zp?.bridge?.db;
+      if (!currentUser || !db) return;
+      const tier = planChoice.value === "medium" ? "medium" : "basic";
+      const cfg = PLAN_CONFIG[tier] || PLAN_CONFIG.basic;
+      const payload = {
+        uid: currentUser.uid,
+        email: currentUser.email || "",
+        requestedPlan: tier,
+        priceLabel: cfg.price,
+        status: "pending",
+        method: "pix_manual",
+        updatedAt: serverTimestamp()
+      };
+      try {
+        await setDoc(doc(db, "users", currentUser.uid, "profile", "plan_request"), payload, { merge: true });
+        await setDoc(doc(db, "plan_requests", currentUser.uid), payload, { merge: true });
+        billingMsg.textContent = `Solicitação do Plano ${cfg.label} (${cfg.price}) registrada! Agora envie o comprovante Pix no WhatsApp.`;
+        showToast("Solicitação registrada! Envie o comprovante no WhatsApp.");
+      } catch {
+        billingMsg.textContent = "Não foi possível registrar a solicitação no Firestore. Você ainda pode enviar o comprovante direto pelo WhatsApp.";
+        showToast("Erro ao registrar solicitação — use o botão WhatsApp.", "error");
+      }
     });
 
     adminActivateForm.addEventListener("submit", async (e) => {
