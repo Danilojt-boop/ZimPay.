@@ -2441,18 +2441,20 @@
       if (!targetUid) return;
 
       try {
+        const matchedReq = adminRequests.find((r) => r.uid === targetUid);
+        const resolvedEmail = (label.includes("@") ? label : matchedReq?.email || "").trim();
         const subRef = doc(db, "users", targetUid, "profile", "subscription");
         const adminSubRef = doc(db, "admin_subscriptions", targetUid);
         if (tier === "free") {
           const payload = { plan: "free", status: "inactive", method: "pix_manual", updatedAt: serverTimestamp() };
           await setDoc(subRef, payload, { merge: true });
-          await setDoc(adminSubRef, { ...payload, label, expiresAt: null }, { merge: true });
+          await setDoc(adminSubRef, { ...payload, label, email: resolvedEmail, expiresAt: null }, { merge: true });
           adminMsg.textContent = `Plano revogado para ${targetUid}.`;
         } else {
           const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
           const payload = { plan: tier, status: "active", method: "pix_manual", expiresAt, updatedAt: serverTimestamp() };
           await setDoc(subRef, payload, { merge: true });
-          await setDoc(adminSubRef, { ...payload, label }, { merge: true });
+          await setDoc(adminSubRef, { ...payload, label, email: resolvedEmail }, { merge: true });
           adminMsg.textContent = `Plano ${tier} ativado (${days} dias) para ${targetUid}.`;
         }
         try {
