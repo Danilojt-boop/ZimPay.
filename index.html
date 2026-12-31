@@ -96,7 +96,7 @@
     <main class="flex-1">
       <section class="mx-auto max-w-7xl px-4 pb-16 pt-14 text-center sm:px-6 sm:pt-20">
         <div class="mx-auto mb-5 inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
-          <span>?</span> Controle financeiro simples, direto pelo celular
+          <span>✨</span> Controle financeiro simples, direto pelo celular
         </div>
         <h1 class="mx-auto max-w-4xl text-3xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">
           Seu dinheiro organizado com a facilidade de uma <span class="bg-gradient-to-r from-emerald-400 to-blue-400 bg-clip-text text-transparent">conversa no chat</span>
@@ -182,7 +182,7 @@
   <!-- 2. AUTH SCREEN -->
   <div id="authScreen" class="hidden flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.14),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(59,130,246,0.14),_transparent_55%)] p-4">
     <div class="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/95 p-6 shadow-2xl backdrop-blur sm:p-8">
-      <button id="backToLandingBtn" type="button" class="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 transition hover:text-white">✅ Voltar para início</button>
+      <button id="backToLandingBtn" type="button" class="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 transition hover:text-white">← Voltar para início</button>
       <div class="mb-6 text-center">
         <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-blue-600 text-2xl font-extrabold text-white shadow-lg shadow-emerald-500/20">Z</div>
         <h1 class="text-2xl font-extrabold tracking-tight text-white">ZinPay</h1>
@@ -354,7 +354,7 @@
         <div id="advancedChartsLock" class="hidden rounded-2xl border border-amber-500/30 bg-slate-900 p-8 text-center">
           <h3 class="text-lg font-bold text-white">Gráficos Avançados Bloqueados</h3>
           <p id="chartsLockDesc" class="mt-1 text-xs text-slate-400">Exclusivo do Plano Médio (R$ 19,99/mês).</p>
-          <button id="upgradeFromChartsBtn" type="button" class="mt-4 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-600 px-5 py-2.5 text-xs font-bold text-white">✅ Assinar Plano Médio</button>
+          <button id="upgradeFromChartsBtn" type="button" class="mt-4 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-600 px-5 py-2.5 text-xs font-bold text-white">✨ Assinar Plano Médio</button>
         </div>
       </section>
 
@@ -404,7 +404,7 @@
             Assine o <strong class="text-slate-200">Plano Básico (R$ 9,99/mês)</strong> para usar o Chat Inteligente ou o <strong class="text-slate-200">Plano Médio (R$ 19,99/mês)</strong> para liberar também a leitura de comprovantes e extratos.
           </p>
           <button id="upgradeFromChatBtn" type="button" class="rounded-xl bg-gradient-to-r from-emerald-500 to-blue-600 px-5 py-2.5 text-xs font-bold text-white">
-            ✅ Ver Planos
+            ✨ Ver Planos
           </button>
         </div>
       </section>
@@ -496,7 +496,7 @@
               <h2 class="text-base font-bold text-white">🔁 Contas Fixas Recorrentes</h2>
               <p class="text-xs text-slate-400">Aluguel, internet, energia — gere no mês com 1 clique.</p>
             </div>
-            <button id="generateRecurringBtn" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25">✅ Gerar Contas do Mês</button>
+            <button id="generateRecurringBtn" type="button" class="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25">🔄 Gerar Contas do Mês</button>
           </div>
           <form id="recurringForm" class="grid grid-cols-1 gap-3 sm:grid-cols-5">
             <input id="recDescInput" type="text" required placeholder="Ex: Internet Fibra" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-white sm:col-span-2" />
@@ -663,25 +663,25 @@
     <!-- Mobile Bottom Navigation -->
     <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur px-1 py-1.5 flex justify-around">
       <button data-tab="dashboard" type="button" class="mob-tab flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-emerald-400">
-        <span class="text-base">📎</span><span>Início</span>
+        <span class="text-base">📊</span><span>Início</span>
       </button>
       <button data-tab="chat" type="button" class="mob-tab flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-400">
-        <span class="text-base">📎</span><span>Chat</span>
+        <span class="text-base">💬</span><span>Chat</span>
       </button>
       <button data-tab="transactions" type="button" class="mob-tab flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-400">
-        <span class="text-base">📎</span><span>Extrato</span>
+        <span class="text-base">💳</span><span>Extrato</span>
       </button>
       <button data-tab="installments" type="button" class="mob-tab flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-400">
-        <span class="text-base">📎</span><span>Parcelas</span>
+        <span class="text-base">📅</span><span>Parcelas</span>
       </button>
       <button data-tab="goals" type="button" class="mob-tab flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-400">
-        <span class="text-base">📎</span><span>Metas</span>
+        <span class="text-base">🎯</span><span>Metas</span>
       </button>
       <button data-tab="plans" type="button" class="mob-tab flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-400">
-        <span class="text-base">📎</span><span>Planos</span>
+        <span class="text-base">💎</span><span>Planos</span>
       </button>
       <button id="mob-admin-btn" data-tab="admin" type="button" disabled aria-hidden="true" style="display:none" class="mob-tab hidden flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-violet-300">
-        <span class="text-base">👁️</span><span>Admin</span>
+        <span class="text-base">🛡️</span><span>Admin</span>
       </button>
     </nav>
   </div>
@@ -849,7 +849,7 @@
         chat: [
           {
             sender: "bot",
-            text: "Olá! Eu sou o **ZinPay**. Digite algo como *\"Gastei 50 no mercado\"*, *\"Recebi 2000\"*, *\"saldo\"*, *\"desfazer\"* ou clique em ?? para ler **comprovante de Pix** e **extratos** (CSV, OFX, TXT, PDF ou imagem).",
+            text: "Olá! Eu sou o **ZinPay**. Digite algo como *\"Gastei 50 no mercado\"*, *\"Recebi 2000\"*, *\"saldo\"*, *\"desfazer\"* ou clique em 📎 para ler **comprovante de Pix** e **extratos** (CSV, OFX, TXT, PDF ou imagem).",
             time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
           }
         ]
@@ -1673,7 +1673,7 @@
         const first = transactions[0];
         try {
           await deleteDoc(doc(zp.bridge.db, "users", currentUser.uid, "transactions", first.id));
-          await addChatMsg("bot", `👁️ Desfeito: **${first.description}** (${fmtBRLRaw(first.amount)}).`);
+          await addChatMsg("bot", `↩️ Desfeito: **${first.description}** (${fmtBRLRaw(first.amount)}).`);
         } catch {
           await addChatMsg("bot", "Não foi possível desfazer o último lançamento.");
         }
@@ -1694,12 +1694,12 @@
         const cat = guessCategory(text, type);
         const ok = await saveTransaction(type, cat, amount, text.slice(0, 80));
         if (ok) {
-          await addChatMsg("bot", `${isInc ? "? Entrada" : "💸 Saída"} registrada: **${fmtBRLRaw(amount)}** (${cat}).`);
+          await addChatMsg("bot", `${isInc ? "💰 Entrada" : "💸 Saída"} registrada: **${fmtBRLRaw(amount)}** (${cat}).`);
         }
         return;
       }
 
-      await addChatMsg("bot", "Não entendi o valor. Tente *\"Gastei 50 no mercado\"*, *\"saldo\"* ou anexe um comprovante/extrato em ?? (Plano Médio).");
+      await addChatMsg("bot", "Não entendi o valor. Tente *\"Gastei 50 no mercado\"*, *\"saldo\"* ou anexe um comprovante/extrato em 📎 (Plano Médio).");
     }
 
     function renderInstallments() {
@@ -1718,7 +1718,7 @@
       el("installmentsSummaryText").textContent = `${fmtBRL(openTotal)} em aberto`;
       const banner = el("dueInstallmentsBanner");
       if (dueCount > 0) {
-        el("dueInstallmentsText").textContent = `?? Você tem ${dueCount} parcela(s) vencendo hoje ou atrasada(s)!`;
+        el("dueInstallmentsText").textContent = `⚠️ Você tem ${dueCount} parcela(s) vencendo hoje ou atrasada(s)!`;
         banner.classList.remove("hidden");
       } else {
         banner.classList.add("hidden");
@@ -2052,10 +2052,11 @@
         }
         const planLabel = req.requestedPlan === "medium" ? "Médio (R$ 19,99)" : "Básico (R$ 9,99)";
         const st = req.status === "approved" ? "Aprovada" : req.status === "rejected" ? "Recusada" : "Pendente de conferência";
+        const reasonNote = req.status === "rejected" && req.rejectReason ? ` (Motivo: ${req.rejectReason})` : "";
         const canCancel = req.status === "pending";
         reqBox.innerHTML = `
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <span>Última solicitação: <strong>${esc(planLabel)}</strong> • Status: <strong>${esc(st)}</strong>. Envie o comprovante no WhatsApp com seu UID.</span>
+            <span>Última solicitação: <strong>${esc(planLabel)}</strong> • Status: <strong>${esc(st)}</strong>${esc(reasonNote)}. Envie o comprovante no WhatsApp com seu UID.</span>
             ${canCancel ? `<button id="btn-cancel-plan-request" type="button" class="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-500/25">Cancelar solicitação</button>` : ""}
           </div>
         `;
@@ -2279,6 +2280,7 @@
       listEl.innerHTML = adminRequests.map((r) => {
         const planLabel = r.requestedPlan === "medium" ? "Médio (R$ 19,99)" : "Básico (R$ 9,99)";
         const stBadge = r.status === "approved" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+          : r.status === "rejected" ? "border-rose-500/45 bg-rose-500/15 text-rose-300"
           : "border-amber-500/40 bg-amber-500/15 text-amber-300";
         return `
           <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
@@ -2289,6 +2291,7 @@
             <div class="flex items-center gap-2">
               <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${stBadge}">${esc(r.status || "pending")}</span>
               <button type="button" data-req-uid="${esc(r.uid)}" data-req-email="${esc(r.email || "")}" data-req-plan="${esc(r.requestedPlan || "basic")}" class="load-req-btn rounded-lg bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-500">Ativar agora</button>
+              <button type="button" data-reject-req-uid="${esc(r.uid)}" class="reject-req-btn rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-500/25">Recusar</button>
               <button type="button" data-cancel-req-uid="${esc(r.uid)}" class="cancel-req-btn rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/25">Cancelar solicitação</button>
             </div>
           </li>
@@ -2301,6 +2304,41 @@
           adminPlanTier.value = b.dataset.reqPlan === "medium" ? "medium" : "basic";
           adminTargetUid.focus();
           showToast("Dados carregados no formulário de ativação.");
+        });
+      });
+      listEl.querySelectorAll(".reject-req-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const targetUid = b.dataset.rejectReqUid || "";
+          if (!targetUid) return;
+          openModal({
+            title: "Recusar solicitação do cliente",
+            message: `Informe o motivo opcional da recusa para o UID ${targetUid}:`,
+            bodyHTML: `<input id="rejectReasonInput" type="text" maxlength="140" placeholder="Ex.: Comprovante não encontrado ou valor divergente" class="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-white" />`,
+            confirmText: "Recusar solicitação",
+            onConfirm: async () => {
+              const dbNow = zp?.bridge?.db;
+              if (!currentUser || !isAdminUser() || !dbNow) return false;
+              const reason = (el("rejectReasonInput")?.value || "").trim();
+              try {
+                await setDoc(doc(dbNow, "plan_requests", targetUid), {
+                  status: "rejected",
+                  rejectReason: reason,
+                  updatedAt: serverTimestamp()
+                }, { merge: true });
+                try {
+                  await setDoc(doc(dbNow, "users", targetUid, "profile", "plan_request"), {
+                    status: "rejected",
+                    rejectReason: reason,
+                    updatedAt: serverTimestamp()
+                  }, { merge: true });
+                } catch {}
+                showToast("Solicitação recusada!");
+              } catch {
+                showToast("Erro ao recusar solicitação.", "error");
+                return false;
+              }
+            }
+          });
         });
       });
       listEl.querySelectorAll(".cancel-req-btn").forEach((b) => {
@@ -2384,9 +2422,19 @@
           await setDoc(adminSubRef, { ...payload, label }, { merge: true });
           adminMsg.textContent = `Plano ${tier} ativado (${days} dias) para ${targetUid}.`;
         }
+        try {
+          await setDoc(doc(db, "plan_requests", targetUid), {
+            status: "approved",
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+          await setDoc(doc(db, "users", targetUid, "profile", "plan_request"), {
+            status: "approved",
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        } catch {}
         adminTargetUid.value = "";
         adminTargetLabel.value = "";
-        showToast("Assinatura atualizada!");
+        showToast("Assinatura atualizada e solicitação marcada como aprovada!");
       } catch {
         adminMsg.textContent = "Falha ao atualizar assinatura. Verifique o UID e as regras do Firestore.";
       }
