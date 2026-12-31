@@ -651,10 +651,17 @@
           </div>
           <div class="pt-4 border-t border-slate-800">
             <div class="mb-3 flex items-center justify-between">
-              <h3 class="text-sm font-bold text-white">Clientes e vencimentos</h3>
+              <h3 class="text-sm font-bold text-white">Clientes e vencimentos (top 10 — ordem alfabética)</h3>
               <span id="admin-clients-count" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">0 registros</span>
             </div>
             <ul id="admin-clients-list" class="space-y-2"></ul>
+          </div>
+          <div class="pt-4 border-t border-slate-800">
+            <div class="mb-3 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white">Histórico de contas (demais registros)</h3>
+              <span id="admin-clients-history-count" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">0 no histórico</span>
+            </div>
+            <ul id="admin-clients-history-list" class="space-y-2"></ul>
           </div>
         </div>
       </section>
@@ -1909,17 +1916,25 @@
     }
 
     function renderAdminClients() {
+      const historyList = el("admin-clients-history-list");
+      const historyCount = el("admin-clients-history-count");
       adminClientsList.innerHTML = "";
-      adminClientsCount.textContent = `${adminClients.length} registro${adminClients.length === 1 ? "" : "s"}`;
+      if (historyList) historyList.innerHTML = "";
+
+      adminClientsCount.textContent = `${Math.min(adminClients.length, 10)} / ${adminClients.length} registro${adminClients.length === 1 ? "" : "s"}`;
       if (!adminClients.length) {
         adminClientsList.innerHTML = `<li class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-center text-xs text-slate-400">Nenhum cliente registrado ainda.</li>`;
+        if (historyCount) historyCount.textContent = "0 no histórico";
         return;
       }
 
       const now = Date.now();
-      const sorted = [...adminClients].sort((a, b) => (a.expiresAt ? Date.parse(a.expiresAt) : 0) - (b.expiresAt ? Date.parse(b.expiresAt) : 0));
+      const getSortEmail = (c) => String(c.email || c.label || c.uid || "").trim().toLowerCase();
+      const sorted = [...adminClients].sort((a, b) => getSortEmail(a).localeCompare(getSortEmail(b), "pt-BR"));
+      const mainRows = sorted.slice(0, 10);
+      const historyRows = sorted.slice(10);
 
-      for (const c of sorted) {
+      const buildClientLi = (c) => {
         const expMs = c.expiresAt ? Date.parse(c.expiresAt) : null;
         const expStr = expMs && !Number.isNaN(expMs) ? new Date(expMs).toLocaleDateString("pt-BR") : "-";
         const planName = c.plan === "medium" ? "Médio (R$ 19,99)" : c.plan === "basic" ? "Básico (R$ 9,99)" : "Free";
@@ -1937,11 +1952,12 @@
           badgeText = "Vence em breve";
         }
 
+        const displayEmail = c.email || c.label || "";
         const li = document.createElement("li");
         li.className = "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs";
         li.innerHTML = `
           <div>
-            <div class="font-semibold text-white break-all">${esc(c.label ? c.label + " — " : "")}${esc(c.uid)}</div>
+            <div class="font-semibold text-white break-all">${esc(displayEmail ? displayEmail + " — " : "")}${esc(c.uid)}</div>
             <div class="text-[11px] text-slate-400">Plano: ${planName} • Vencimento: ${expStr}</div>
           </div>
           <div class="flex items-center gap-2">
@@ -1951,11 +1967,28 @@
         `;
         li.querySelector(".load-uid-btn").addEventListener("click", () => {
           adminTargetUid.value = c.uid;
-          adminTargetLabel.value = c.label || "";
+          adminTargetLabel.value = displayEmail;
           adminPlanTier.value = (c.plan === "medium" || c.plan === "basic") ? c.plan : "free";
           adminTargetUid.focus();
         });
-        adminClientsList.appendChild(li);
+        return li;
+      };
+
+      for (const c of mainRows) {
+        adminClientsList.appendChild(buildClientLi(c));
+      }
+
+      if (historyCount) {
+        historyCount.textContent = `${historyRows.length} no histórico`;
+      }
+      if (historyList) {
+        if (!historyRows.length) {
+          historyList.innerHTML = `<li class="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-center text-xs text-slate-500">Nenhuma conta adicional no histórico.</li>`;
+        } else {
+          for (const c of historyRows) {
+            historyList.appendChild(buildClientLi(c));
+          }
+        }
       }
     }
 
@@ -2423,10 +2456,7 @@
           adminMsg.textContent = `Plano ${tier} ativado (${days} dias) para ${targetUid}.`;
         }
         try {
-          await setDoc(doc(db, "plan_requests", targetUid), {
-            status: "approved",
-            updatedAt: serverTimestamp()
-          }, { merge: true });
+          await deleteDoc(doc(db, "plan_requests", targetUid));
           await setDoc(doc(db, "users", targetUid, "profile", "plan_request"), {
             status: "approved",
             updatedAt: serverTimestamp()
@@ -2434,7 +2464,7 @@
         } catch {}
         adminTargetUid.value = "";
         adminTargetLabel.value = "";
-        showToast("Assinatura atualizada e solicitação marcada como aprovada!");
+        showToast("Assinatura atualizada e solicitação removida da fila do Admin!");
       } catch {
         adminMsg.textContent = "Falha ao atualizar assinatura. Verifique o UID e as regras do Firestore.";
       }
