@@ -652,8 +652,18 @@
           <div class="pt-4 border-t border-slate-800">
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-sm font-bold text-white">Clientes e vencimentos (top 10 — ordem alfabética)</h3>
-              <div class="flex items-center gap-2">
-                <input id="admin-search-input" type="text" placeholder="Buscar e-mail ou UID..." class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-white" />
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="admin-status-filter" class="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white">
+                  <option value="all">Todos</option>
+                  <option value="active">Ativos</option>
+                  <option value="expiring">Vencendo (3d)</option>
+                  <option value="expired">Vencidos</option>
+                  <option value="revoked">Revogados</option>
+                </select>
+                <div class="relative flex items-center">
+                  <input id="admin-search-input" type="text" placeholder="Buscar e-mail ou UID..." class="rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-3 pr-7 text-xs text-white" />
+                  <button id="admin-search-clear" type="button" title="Limpar busca" class="absolute right-1.5 rounded px-1 text-xs text-slate-400 hover:text-white">&times;</button>
+                </div>
                 <span id="admin-clients-count" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">0 registros</span>
               </div>
             </div>
@@ -1933,14 +1943,25 @@
 
       const now = Date.now();
       const q = (el("admin-search-input")?.value || "").trim().toLowerCase();
+      const statusFilter = el("admin-status-filter")?.value || "all";
+      const getClientState = (c) => {
+        const expMs = c.expiresAt ? Date.parse(c.expiresAt) : null;
+        if (c.status !== "active" || c.plan === "free") return "revoked";
+        if (expMs && expMs < now) return "expired";
+        if (expMs && expMs - now <= 3 * 24 * 60 * 60 * 1000) return "expiring";
+        return "active";
+      };
       const getSortEmail = (c) => String(c.email || c.label || c.uid || "").trim().toLowerCase();
-      const filtered = q
-        ? adminClients.filter((c) =>
-            String(c.email || "").toLowerCase().includes(q) ||
-            String(c.label || "").toLowerCase().includes(q) ||
-            String(c.uid || "").toLowerCase().includes(q)
-          )
-        : adminClients;
+      const filtered = adminClients.filter((c) => {
+        const st = getClientState(c);
+        if (statusFilter !== "all" && st !== statusFilter) return false;
+        if (!q) return true;
+        return (
+          String(c.email || "").toLowerCase().includes(q) ||
+          String(c.label || "").toLowerCase().includes(q) ||
+          String(c.uid || "").toLowerCase().includes(q)
+        );
+      });
       const sorted = [...filtered].sort((a, b) => getSortEmail(a).localeCompare(getSortEmail(b), "pt-BR"));
       const mainRows = sorted.slice(0, 10);
       const historyRows = sorted.slice(10);
@@ -2254,6 +2275,12 @@
     });
 
     el("admin-search-input")?.addEventListener("input", renderAdminClients);
+    el("admin-status-filter")?.addEventListener("change", renderAdminClients);
+    el("admin-search-clear")?.addEventListener("click", () => {
+      const inp = el("admin-search-input");
+      if (inp) inp.value = "";
+      renderAdminClients();
+    });
     el("btn-logout").addEventListener("click", async () => {
       if (auth) await signOut(auth);
     });
@@ -2331,7 +2358,7 @@
           <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
             <div>
               <div class="font-semibold text-white break-all">${esc(r.email || r.uid)}</div>
-              <div class="text-[11px] text-slate-400">UID: ${esc(r.uid)} • Pedido: ${planLabel}</div>
+              <div class="text-[11px] text-slate-400">UID: ${esc(r.uid)} • Pedido: ${planLabel}${r.updatedAt ? ` • Atualizado: ${esc(fmtDateBR(r.updatedAt))}` : ""}</div>
             </div>
             <div class="flex items-center gap-2">
               <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${stBadge}">${esc(r.status || "pending")}</span>
